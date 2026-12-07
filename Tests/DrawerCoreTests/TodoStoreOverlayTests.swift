@@ -162,6 +162,50 @@ extension TodoStoreOverlayTests {
         XCTAssertFalse(store.todayItems[0].isDone)
     }
 
+    /// A delete queued on the old file stops shifting positions at the switch,
+    /// and its late publish does not retire a delete made on the new file.
+    func testSwitchingFilesDropsPendingDeleteShifts() async throws {
+        final class Gates: @unchecked Sendable {
+            let first = DispatchSemaphore(value: 0), second = DispatchSemaphore(value: 0)
+            var writes = 0
+        }
+        let gates = Gates()
+        defer { gates.first.signal(); gates.second.signal() }  // never leave the worker blocked
+        let store = makeStore(write: { data, url in
+            gates.writes += 1  // writes run one at a time on the worker
+            (gates.writes == 1 ? gates.first : gates.second).wait()
+            try data.write(to: url, options: .atomic)
+        })
+        store.reload()
+        await store.settle()
+        store.delete(store.todayItems[0])
+        XCTAssertEqual(store.pendingDeletes.count, 1)
+
+        let other = dir.appendingPathComponent("Other.md")
+        try "## 2026-06-07\n- [ ] one\n- [ ] two (15m)\n- [ ] three\n"
+            .write(to: other, atomically: true, encoding: .utf8)
+        store.updateFileURL(other)
+        XCTAssertTrue(store.pendingDeletes.isEmpty)
+
+        store.delete(store.todayItems.first { $0.title == "two" }!)
+        XCTAssertEqual(store.pendingDeletes.count, 1)
+
+        // The old delete publishes, then the new file's reload shows "three".
+        gates.first.signal()
+        for _ in 0..<200 where !store.todayItems.contains(where: { $0.title == "three" }) {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(store.todayItems.contains { $0.title == "three" })
+        XCTAssertEqual(store.pendingDeletes.count, 1, "old publish must not retire the new delete")
+
+        gates.second.signal()
+        await store.settle()
+        XCTAssertTrue(store.pendingDeletes.isEmpty)
+        XCTAssertEqual(try String(contentsOf: other, encoding: .utf8),
+                       "## 2026-06-07\n- [ ] one\n- [ ] three\n")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "## 2026-06-07\n- [ ] two (15m)\n")
+    }
+
     /// Row identity follows the line, then the position, but never guesses
     /// across a section whose task count changed.
     func testRowIdentityCarry() {

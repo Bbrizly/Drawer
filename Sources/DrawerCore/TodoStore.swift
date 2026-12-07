@@ -41,7 +41,7 @@ public final class TodoStore: ObservableObject {
     /// display sits one row higher for each of these, so its position has to be
     /// shifted down before it runs. Each entry is dropped when its own delete
     /// publishes, because from then on the display already counts without it.
-    private var pendingDeletes: [(section: String, ordinal: Int)] = []
+    private(set) var pendingDeletes: [(section: String, ordinal: Int)] = []
     /// The position numbering the visible items belong to. Commands carry it so
     /// the worker can tell them whether it still holds.
     private var displayEpoch = 0
@@ -94,9 +94,10 @@ public final class TodoStore: ObservableObject {
         watcher.stop()
         fileURL = url
         fileToken += 1
-        // Pending edits and row identities belong to the old file.
+        // Pending edits, row identities and delete shifts belong to the old file.
         patches.removeAll()
         rowIDs = [:]
+        pendingDeletes.removeAll()
         refreshDisplay()
         watcher = FileWatcher(directory: url.deletingLastPathComponent(), pollFile: url)
         watcher.onChange = { [weak self] in self?.reload() }
@@ -329,7 +330,8 @@ public final class TodoStore: ObservableObject {
             await previousPublish?.value
             let outcome = await file.value
             guard let self else { return }
-            defer { self.finished(retiringADelete: retiringADelete) }
+            // An old file's delete was cleared from `pendingDeletes` at the switch.
+            defer { self.finished(retiringADelete: retiringADelete && self.fileToken == token) }
             // Whatever the outcome, this edit is no longer pending: on success
             // the snapshot shows it, on failure the row goes back to the file.
             if let patch { self.patches.removeAll { $0.seq == patch } }
