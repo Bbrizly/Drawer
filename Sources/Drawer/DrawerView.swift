@@ -729,6 +729,7 @@ struct DrawerView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .scrollIndicators(.never)  // .hidden still shows a scroller on macOS when a mouse is connected
+        .background(FullWidthListRows())
         .environment(\.defaultMinListRowHeight, 1)
         .padding(.leading, notebookWritingInset)
     }
@@ -1167,6 +1168,48 @@ private struct BureauModeButton: View {
 private struct TaskListItem: Identifiable {
     let id: String
     let item: TodoItem
+}
+
+/// The List's NSTableView keeps AppKit's default 17 pt gap between columns,
+/// which insets its one column 8.5 pt on each side. Rows should run edge to
+/// edge like the stack they replaced, so the gap is zeroed, and again whenever
+/// SwiftUI updates or resizes the list in case it resets it.
+private struct FullWidthListRows: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); apply() }
+        override func layout() { super.layout(); apply() }
+        func apply() {
+            guard let table = Self.table(near: self), table.intercellSpacing.width != 0 else { return }
+            table.intercellSpacing.width = 0
+            table.sizeLastColumnToFit()
+        }
+        /// The list sits beside this background view, so look in the nearest
+        /// ancestors' subtrees, and only take the table whose scroll view
+        /// fills exactly this view's frame: the panel holds other tables.
+        static func table(near view: NSView) -> NSTableView? {
+            let mine = view.convert(view.bounds, to: nil)
+            guard view.window != nil, mine.width > 0 else { return nil }
+            func find(_ v: NSView, _ depth: Int) -> NSTableView? {
+                if let t = v as? NSTableView, let sv = t.enclosingScrollView,
+                   sv.convert(sv.bounds, to: nil).insetBy(dx: -0.5, dy: -0.5).contains(mine),
+                   mine.insetBy(dx: -0.5, dy: -0.5).contains(sv.convert(sv.bounds, to: nil)) {
+                    return t
+                }
+                guard depth > 0 else { return nil }
+                for s in v.subviews { if let t = find(s, depth - 1) { return t } }
+                return nil
+            }
+            var ancestor = view.superview
+            for _ in 0..<3 {
+                guard let a = ancestor else { return nil }
+                if let t = find(a, 6) { return t }
+                ancestor = a.superview
+            }
+            return nil
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) { DispatchQueue.main.async { view.apply() } }
 }
 
 /// The row look every list row shares: tight insets, no separator, no fill.
