@@ -728,7 +728,7 @@ struct DrawerView: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.never)  // .hidden still shows a scroller on macOS when a mouse is connected
         .environment(\.defaultMinListRowHeight, 1)
         .padding(.leading, notebookWritingInset)
     }
