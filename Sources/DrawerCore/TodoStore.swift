@@ -334,8 +334,9 @@ public final class TodoStore: ObservableObject {
             defer { self.finished(retiringADelete: retiringADelete && self.fileToken == token) }
             // Whatever the outcome, this edit is no longer pending: on success
             // the snapshot shows it, on failure the row goes back to the file.
+            let retiring = self.patches.first { $0.seq == patch }
             if let patch { self.patches.removeAll { $0.seq == patch } }
-            if self.fileToken == token { self.publish(outcome) }
+            if self.fileToken == token { self.publish(outcome, retiring: retiring.map { ($0.row, $0.patch) }) }
             if patch != nil { self.refreshDisplay() }
         }
         publishChain = publish
@@ -398,12 +399,14 @@ public final class TodoStore: ObservableObject {
         }
     }
 
-    private func publish(_ outcome: TodoFileOutcome) {
+    /// `retiring` is the edit this outcome is the write of, if any: the one
+    /// row whose changed line may keep its identity.
+    private func publish(_ outcome: TodoFileOutcome, retiring: (row: String, patch: TodoPatch)? = nil) {
         switch outcome {
         case .unchanged:
             break
         case let .display(snapshot):
-            apply(snapshot)
+            apply(snapshot, retiring: retiring)
         case .missingFile:
             clearSections()
             statusMessage = "No drawer file yet"
@@ -423,13 +426,14 @@ public final class TodoStore: ObservableObject {
         upcomingLabel = ""
     }
 
-    private func apply(_ snapshot: TodoDisplaySnapshot) {
+    private func apply(_ snapshot: TodoDisplaySnapshot, retiring: (row: String, patch: TodoPatch)? = nil) {
         displayEpoch = snapshot.epoch
         let next = TodoSections(
             today: snapshot.today, carried: snapshot.carried, upcoming: snapshot.upcoming,
             backlog: snapshot.backlog, archive: snapshot.archive)
         if next != base {
-            rowIDs = Self.carryRowIDs(from: base.all, rowIDs, to: next.all, counter: &nextRowID)
+            rowIDs = Self.carryRowIDs(
+                from: base.all, rowIDs, to: next.all, ownEdit: retiring, counter: &nextRowID)
             base = next
         }
         refreshDisplay()
@@ -463,13 +467,15 @@ public final class TodoStore: ObservableObject {
     }
 
     /// Gives each new item the row identity of the old item it continues: the
-    /// same line (same id), else the same position in a section that kept its
-    /// task count, which is what a toggle, rename or note edit leaves behind.
-    /// A section that gained or lost tasks has shifted positions, so there a
-    /// changed line is a new row rather than a guess.
+    /// same line (same id), else, for the app's own edit landing (`ownEdit`),
+    /// that row's task at the same position when the result is exactly what
+    /// the edit should produce and its section kept its task count. Any other
+    /// changed line, such as a task another app replaced in place, is a new
+    /// row, so an editor or draft left open on the old task cannot be saved
+    /// over the new text.
     static func carryRowIDs(
         from old: [TodoItem], _ oldIDs: [String: String], to new: [TodoItem],
-        counter: inout Int
+        ownEdit: (row: String, patch: TodoPatch)? = nil, counter: inout Int
     ) -> [String: String] {
         var out: [String: String] = [:]
         out.reserveCapacity(new.count)
@@ -483,17 +489,19 @@ public final class TodoStore: ObservableObject {
             }
         }
         guard !unmatched.isEmpty else { return out }
-        var count: [String: Int] = [:]
-        for item in old { count[item.sectionDate, default: 0] += 1 }
-        for item in new { count[item.sectionDate, default: 0] -= 1 }
-        var byPlace: [String: String] = [:]
-        for item in old where count[item.sectionDate] == 0 {
-            let row = oldIDs[item.id] ?? item.id
-            if !used.contains(row) { byPlace[item.sectionDate + "|" + String(item.ordinal)] = row }
+        var carried: (place: String, row: String, expected: TodoItem)?
+        if let ownEdit,
+           let item = old.first(where: { (oldIDs[$0.id] ?? $0.id) == ownEdit.row }),
+           !used.contains(ownEdit.row),
+           let expected = ownEdit.patch.apply(item),
+           old.filter({ $0.sectionDate == item.sectionDate }).count
+               == new.filter({ $0.sectionDate == item.sectionDate }).count {
+            carried = (item.sectionDate + "|" + String(item.ordinal), ownEdit.row, expected)
         }
         for item in unmatched {
-            if let row = byPlace[item.sectionDate + "|" + String(item.ordinal)], used.insert(row).inserted {
-                out[item.id] = row
+            if let c = carried, c.place == item.sectionDate + "|" + String(item.ordinal),
+               item.shows(sameAs: c.expected), used.insert(c.row).inserted {
+                out[item.id] = c.row
             } else {
                 counter += 1
                 let row = "row" + String(counter)
@@ -588,6 +596,15 @@ enum TodoPatch: Equatable {
             minutes: minutes, sectionDate: item.sectionDate, occurrence: item.occurrence,
             ordinal: item.ordinal, subsection: item.subsection, note: note,
             color: color, priority: priority)
+    }
+}
+
+extension TodoItem {
+    /// Same visible task, whatever the raw line looks like.
+    func shows(sameAs other: TodoItem) -> Bool {
+        title == other.title && minutes == other.minutes && isDone == other.isDone
+            && isInProgress == other.isInProgress && note == other.note
+            && subsection == other.subsection
     }
 }
 

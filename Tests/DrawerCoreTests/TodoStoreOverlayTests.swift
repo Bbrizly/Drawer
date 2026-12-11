@@ -209,22 +209,60 @@ extension TodoStoreOverlayTests {
     /// Row identity follows the line, then the position, but never guesses
     /// across a section whose task count changed.
     func testRowIdentityCarry() {
-        func item(_ line: String, _ ordinal: Int, _ section: String = "s") -> TodoItem {
-            TodoItem(rawLine: line, title: line, isDone: false, minutes: 25,
+        func item(_ line: String, _ ordinal: Int, _ section: String = "s", title: String? = nil, done: Bool = false) -> TodoItem {
+            TodoItem(rawLine: line, title: title ?? line, isDone: done, minutes: 25,
                      sectionDate: section, ordinal: ordinal)
         }
         var n = 0
         let old = [item("a", 0), item("b", 1)]
         let ids = TodoStore.carryRowIDs(from: [], [:], to: old, counter: &n)
-        // Toggle of "b": same count, same place.
-        let toggled = [item("a", 0), item("b!", 1)]
-        let t = TodoStore.carryRowIDs(from: old, ids, to: toggled, counter: &n)
-        XCTAssertEqual(t[toggled[1].id], ids[old[1].id])
-        XCTAssertEqual(t[toggled[0].id], ids[old[0].id])
+        // The app's own toggle of "b" landing: same count, same place, the
+        // expected result, so it keeps its row.
+        let renamed = [item("a", 0), item("b!", 1, title: "b", done: true)]
+        let own = (row: ids[old[1].id]!, patch: TodoPatch.toggle)
+        let t = TodoStore.carryRowIDs(from: old, ids, to: renamed, ownEdit: own, counter: &n)
+        XCTAssertEqual(t[renamed[1].id], ids[old[1].id])
+        XCTAssertEqual(t[renamed[0].id], ids[old[0].id])
+        // The same change from another app is a new row.
+        let outside = TodoStore.carryRowIDs(from: old, ids, to: renamed, counter: &n)
+        XCTAssertNotEqual(outside[renamed[1].id], ids[old[1].id])
+        // Own edit, but the file shows something else at that place: new row.
+        let other = TodoStore.carryRowIDs(
+            from: old, ids, to: [item("a", 0), item("c", 1)], ownEdit: own, counter: &n)
+        XCTAssertNotEqual(other[item("c", 1).id], ids[old[1].id])
         // "a" deleted and "b" edited outside in one go: "b!" is a new row.
         let shifted = [item("b!", 0)]
         let s = TodoStore.carryRowIDs(from: old, ids, to: shifted, counter: &n)
         XCTAssertNotEqual(s[shifted[0].id], ids[old[0].id])
         XCTAssertNotEqual(s[shifted[0].id], ids[old[1].id])
+    }
+}
+
+extension TodoStoreOverlayTests {
+    /// A task replaced in place by another app is a new row, so a rename or
+    /// note draft left open on the old row cannot be saved over the new text.
+    /// The app's own edit of the same task keeps its row.
+    func testOutsideInPlaceEditIsANewRow() async throws {
+        let store = makeStore()
+        store.reload()
+        await store.settle()
+        let row = store.rowID(for: store.todayItems[0])
+
+        try "## 2026-06-07\n- [ ] uno\n- [ ] two (15m)\n".write(to: file, atomically: true, encoding: .utf8)
+        store.reload()
+        await store.settle()
+        XCTAssertEqual(store.todayItems[0].title, "uno")
+        XCTAssertNotEqual(store.rowID(for: store.todayItems[0]), row, "outside replacement must not inherit the row")
+
+        let own = store.rowID(for: store.todayItems[0])
+        store.rename(store.todayItems[0], to: "eins")
+        await store.settle()
+        XCTAssertEqual(store.todayItems[0].title, "eins")
+        XCTAssertEqual(store.rowID(for: store.todayItems[0]), own, "own rename keeps the row")
+        // A note never changes the task line, so even a note the parser reads
+        // back differently (blank line) keeps the row by its id.
+        store.setNote(store.todayItems[0], "first\n\nsecond")
+        await store.settle()
+        XCTAssertEqual(store.rowID(for: store.todayItems[0]), own, "own note keeps the row")
     }
 }
