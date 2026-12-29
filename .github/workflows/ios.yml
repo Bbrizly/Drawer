@@ -69,7 +69,7 @@ jobs:
           python3 - <<'PY'
           import plistlib
 
-          expected_group = ["group.com.bbrizly.drawer"]
+          expected_group = ["group.dev.bassamkamal.drawer"]
           entitlement_paths = [
               "iOS/DrawerMobile/Resources/DrawerMobile.entitlements",
               "iOS/DrawerWidgets/Resources/DrawerWidgets.entitlements",

@@ -104,7 +104,7 @@ No earlier SHA counts as release evidence after the branch moves.
 ### Signing / distribution
 
 - [ ] Select the shipping Apple Developer team.
-- [ ] Confirm `com.bbrizly.drawer`, `com.bbrizly.drawer.widgets`, and `group.com.bbrizly.drawer` (or the deliberate shipping replacements) are provisioned consistently.
+- [ ] Confirm `dev.bassamkamal.drawer`, `dev.bassamkamal.drawer.widgets`, and `group.dev.bassamkamal.drawer` (or the deliberate shipping replacements) are provisioned consistently.
 - [ ] Install a signed Release build on a physical iPhone.
 - [ ] Archive in Xcode and pass Organizer validation for signing, icon, privacy manifest, App Group, widgets and Live Activities.
 - [ ] Upload to TestFlight, install the processed build, and repeat the local-file, iCloud, widget and Focus smoke paths.

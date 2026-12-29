@@ -18,9 +18,9 @@ Deployment target: iOS 18.0.
 
 The project uses these identifiers by default:
 
-- app: `com.bbrizly.drawer`
-- widgets: `com.bbrizly.drawer.widgets`
-- App Group: `group.com.bbrizly.drawer`
+- app: `dev.bassamkamal.drawer`
+- widgets: `dev.bassamkamal.drawer.widgets`
+- App Group: `group.dev.bassamkamal.drawer`
 
 Enable the App Group on both the app and widget identifiers in the Apple Developer portal. If your signing setup uses different identifiers, change the two bundle identifiers and `DrawerShared.appGroupIdentifier` / entitlements together.
 
@@ -125,7 +125,7 @@ Simulator CI cannot prove File Provider grants, real Taptic Engine feel, lock-st
 ### Shared integrity / provider behavior
 
 - [ ] Select the correct Apple Developer team; app + widget identifiers provision successfully.
-- [ ] Confirm `group.com.bbrizly.drawer` (or the chosen replacement) is enabled for both app and widget and matches code + entitlements exactly.
+- [ ] Confirm `group.dev.bassamkamal.drawer` (or the chosen replacement) is enabled for both app and widget and matches code + entitlements exactly.
 - [ ] Install a signed Release/TestFlight build on a physical iPhone.
 - [ ] Edit `Drawer.md` externally while Drawer is foregrounded; verify the UI refreshes and the external edit is preserved.
 - [ ] Race an external edit with a Drawer complete/move/add operation; verify neither side is silently clobbered.
