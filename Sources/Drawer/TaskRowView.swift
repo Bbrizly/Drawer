@@ -109,8 +109,8 @@ struct TaskRowView: View, Equatable {
         theme.usesXPChrome && (isRowHovering || item.isInProgress || isTrackedActive)
     }
 
-    private var isSolidCard: Bool {
-        taskColorMode == "solid" && item.color != nil
+    private var isPaleCard: Bool {
+        (taskColorMode == "solid" || taskColorMode == "tint" && taskColorOpacity >= 0.5) && item.color != nil
             && !item.isInProgress && !isTrackedActive && !xpRowHighlighted
     }
 
@@ -261,8 +261,8 @@ struct TaskRowView: View, Equatable {
             onQueue: bureauQueueAction,
             onUnqueue: bureauUnqueueAction
         ))
-        // Solid cards are pale in every theme, so they need dark ink.
-        .environment(\.colorScheme, isSolidCard ? .light : colorScheme)
+        // A strong card color is pale in every theme, so it needs dark ink.
+        .environment(\.colorScheme, isPaleCard ? .light : colorScheme)
     }
 
     /// The Bureau context menu, factored into a modifier so the row body stays
