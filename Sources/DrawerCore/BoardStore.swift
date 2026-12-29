@@ -48,6 +48,8 @@ public final class BoardStore: ObservableObject {
     private let now: () -> Date
     private let debounce: TimeInterval
     private var saveTask: Task<Void, Never>?
+    /// board.json exists but `load` could not read it.
+    private var isUnread = false
     private let persistenceQueue = DispatchQueue(label: "drawer.board.persistence", qos: .utility)
     /// Handed to the persistence queue so a late debounced write can see what
     /// already landed. Only ever touched from that serial queue.
@@ -89,18 +91,18 @@ public final class BoardStore: ObservableObject {
     }
 
     /// Reads board.json into memory. A missing or unreadable file leaves an
-    /// empty board. An unreadable one is moved aside first, because the next
-    /// autosave would write the empty board over it.
+    /// empty board. An unreadable one stays put until the first edit, since it
+    /// may only be an iCloud file that is offline right now.
     public func load() {
         guard let data = try? readData(boardFile),
               let doc = try? Self.decoder.decode(BoardDocument.self, from: data)
         else {
-            let aside = directory.appendingPathComponent("board-unreadable-\(UUID().uuidString).json")
-            try? FileManager.default.moveItem(at: boardFile, to: aside)
+            isUnread = FileManager.default.fileExists(atPath: boardFile.path)
             document = BoardDocument()
             viewportRevision += 1
             return
         }
+        isUnread = false
         document = doc
         viewportRevision += 1
     }
@@ -109,6 +111,7 @@ public final class BoardStore: ObservableObject {
     /// Blocks until the bytes are down, which is the point: the app is quitting
     /// and an async write would not survive it.
     public func saveNow() {
+        guard !isUnread else { return }
         saveTask?.cancel()
         saveTask = nil
         let doc = document
@@ -123,6 +126,7 @@ public final class BoardStore: ObservableObject {
     /// does not exist yet, as one undo step. A card's file is deleted only once
     /// board.json holds it, and a card already on a board is not added twice.
     public func importInbox() {
+        guard !isUnread else { return }
         let pending = BoardInbox.pending(in: directory)
         guard !pending.isEmpty else { return }
         let known = Set(document.boards.flatMap { $0.items.map(\.id) })
@@ -280,6 +284,7 @@ public final class BoardStore: ObservableObject {
 
         saveTask?.cancel()
         saveTask = nil
+        isUnread = false
         document = empty
         viewportRevision += 1
         undoStack.removeAll()
@@ -525,6 +530,11 @@ public final class BoardStore: ObservableObject {
     }
 
     private func scheduleSave() {
+        if isUnread {
+            let aside = directory.appendingPathComponent("board-unreadable-\(UUID().uuidString).json")
+            guard (try? FileManager.default.moveItem(at: boardFile, to: aside)) != nil else { return }
+            isUnread = false
+        }
         saveTask?.cancel()
         let snapshot = document
         let generation = nextGeneration()
