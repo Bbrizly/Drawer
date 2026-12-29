@@ -24,6 +24,15 @@ public enum TodoParser {
         return (marker, line[line.index(close, offsetBy: 2)...])
     }
 
+    /// The display title and duration hint of a task's text, "Call Bob (15m)"
+    /// giving ("Call Bob", 15). No valid hint means the whole text and 25.
+    static func titleAndMinutes(_ text: Substring) -> (title: String, minutes: Int) {
+        if let d = duration(in: text), (1...480).contains(d.minutes) {
+            return (String(text[..<d.titleEnd]).trimmingCharacters(in: .whitespaces), d.minutes)
+        }
+        return (String(text), 25)
+    }
+
     /// Markdown fenced-code marker, front-trimmed without allocating a full
     /// trimmed copy per line. Both CommonMark fence forms are recognized.
     static func fenceMarker(_ line: some StringProtocol) -> Character? {
@@ -238,12 +247,7 @@ public enum TodoParser {
             }
             let isDone = m.marker == "x" || m.marker == "X"
             let isInProgress = m.marker == "/"
-            var minutes = 25
-            var title = String(m.title)
-            if let d = duration(in: m.title), (1...480).contains(d.minutes) {
-                minutes = d.minutes
-                title = String(m.title[..<d.titleEnd]).trimmingCharacters(in: .whitespaces)
-            }
+            let (title, minutes) = titleAndMinutes(m.title)
             var noteLines: [String] = []
             var color: String?
             var priority: TodoPriority?

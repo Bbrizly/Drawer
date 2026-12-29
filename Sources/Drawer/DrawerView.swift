@@ -673,90 +673,135 @@ struct DrawerView: View {
 
     /// The task list column body, extracted so the Bureau can swap in beside it
     /// without disturbing the top strip above (which stays byte-identical).
+    @ViewBuilder
     private var taskListRegion: some View {
-                ScrollView {
-                    // Plain, not lazy. A lazy stack decides which rows are on
-                    // screen from a height it decides from which rows are on
-                    // screen, and on a long list that can fail to settle: the
-                    // main thread spins at 100% and the app has to be force
-                    // quit. Samples of the freeze all sat inside that
-                    // placement. A day of tasks is small enough to just build.
-                    VStack(alignment: .leading, spacing: 5) {
-                        if let endSummary {
-                            WorkSummaryCard(
-                                summary: endSummary,
-                                requestKeyboard: onNeedsKeyboard,
-                                onEdit: { title, seconds, day in
-                                    self.endSummary = workClock.editSummary(
-                                        title: title, seconds: seconds, on: day)
-                                    AppPaths.exportWorkLog(workClock)
-                                },
-                                onDone: { self.endSummary = nil }
-                            )
-                            .padding(.bottom, 4)
+        // A List builds and lays out only the rows on screen. The plain
+        // VStack it replaced laid out every row on every change, and a
+        // LazyVStack could fail to settle on rows of different heights.
+        // One Section per heading: List diffs each ForEach by walking it from
+        // the start, so one long ForEach made every update cost rows squared.
+        List {
+            topRows
+            let pinned = pinnedItems
+            let today = arranged(unpinned(store.todayItems))
+            let carried = carriedSectionEnabled ? arranged(unpinned(store.carriedItems)) : []
+            let upcoming = showTomorrow ? arranged(unpinned(store.upcomingItems)) : []
+            if !pinned.isEmpty {
+                Section { taskRows(pinned) }
+            }
+            if !today.isEmpty {
+                Section {
+                    sectionHeader("Today", count: today.count, isPrimary: true)
+                        .padding(.top, pinned.isEmpty ? 0 : 8)
+                        .modifier(TaskListRowStyle())
+                    taskRows(today)
+                }
+            }
+            if !carried.isEmpty {
+                Section {
+                    sectionHeader("Carried over", count: carried.count).padding(.top, 8)
+                        .modifier(TaskListRowStyle())
+                    taskRows(carried)
+                }
+            }
+            if !upcoming.isEmpty {
+                Section {
+                    sectionHeader(store.upcomingLabel, count: upcoming.count).padding(.top, 8)
+                        .modifier(TaskListRowStyle())
+                    taskRows(upcoming)
+                }
+            }
+            if backlogSectionEnabled {
+                collapsibleSection("backlog", title: "BACKLOG", items: unpinned(store.backlogItems),
+                                   isExpanded: $backlogExpanded,
+                                   helpText: "Tasks under \"## Backlog\" in the file")
+            }
+            if archiveSectionEnabled {
+                collapsibleSection("archive", title: "ARCHIVE", items: unpinned(store.archiveItems),
+                                   isExpanded: $archiveExpanded,
+                                   helpText: "Tasks under \"## Archive\" in the file")
+            }
+            if pinned.isEmpty && today.isEmpty && carried.isEmpty && upcoming.isEmpty
+                && store.statusMessage == nil {
+                emptyState.modifier(TaskListRowStyle())
+            }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+        .scrollIndicators(.never)  // .hidden still shows a scroller on macOS when a mouse is connected
+        .background(FullWidthListRows())
+        .environment(\.defaultMinListRowHeight, 1)
+        .padding(.leading, notebookWritingInset)
+    }
+
+    /// The summary card and status lines above the first heading.
+    @ViewBuilder
+    private var topRows: some View {
+        if let endSummary {
+            WorkSummaryCard(
+                summary: endSummary,
+                requestKeyboard: onNeedsKeyboard,
+                onEdit: { title, seconds, day in
+                    self.endSummary = workClock.editSummary(
+                        title: title, seconds: seconds, on: day)
+                    AppPaths.exportWorkLog(workClock)
+                },
+                onDone: { self.endSummary = nil }
+            )
+            .padding(.bottom, 4)
+            .modifier(TaskListRowStyle())
+        }
+        if let msg = store.statusMessage { statusView(msg).modifier(TaskListRowStyle()) }
+        if let wmMsg = workClock.statusMessage { statusView(wmMsg).modifier(TaskListRowStyle()) }
+    }
+
+    /// Task rows keyed by the store's row id, which survives a toggle or
+    /// rename, so an open note or editor stays open.
+    private func taskRows(_ items: [TodoItem]) -> some View {
+        ForEach(items.map { TaskListItem(id: store.rowID(for: $0), item: $0) }) { row in
+            taskRow(row.item)
+                .modifier(TaskListRowStyle())
+                // Not inside the list's own update: it may not change state there.
+                .onDisappear { DispatchQueue.main.async { rowHidden(row.id) } }
+        }
+    }
+
+    /// Backlog or Archive: a collapsible header, then its subsection runs
+    /// only while expanded.
+    @ViewBuilder
+    private func collapsibleSection(
+        _ key: String,
+        title: String,
+        items: [TodoItem],
+        isExpanded: Binding<Bool>,
+        helpText: String
+    ) -> some View {
+        // The collapsed header only needs a count; skip the group/sort work
+        // until the section is actually open. The count matches what
+        // grouping would show (only the filters change it).
+        let count = items.lazy.filter(matchesTaskFilter).count
+        if count > 0 {
+            Section {
+                collapsibleHeader(title: title, count: count, isExpanded: isExpanded, helpText: helpText)
+                    .modifier(TaskListRowStyle())
+                if isExpanded.wrappedValue {
+                    ForEach(grouped(items)) { group in
+                        if let subtitle = group.title {
+                            subsectionTitle(subtitle).modifier(TaskListRowStyle())
                         }
-                        if let msg = store.statusMessage {
-                            statusView(msg)
-                        }
-                        if let wmMsg = workClock.statusMessage {
-                            statusView(wmMsg)
-                        }
-                        // Swipe a task right and it leaves its heading behind:
-                        // in-progress rows ride at the very top of the list, above
-                        // Today, so what you are working on is the first thing you
-                        // see no matter which section it was filed under.
-                        let pinned = pinnedItems
-                        ForEach(pinned) { item in
-                            taskRow(item)
-                        }
-                        let today = arranged(unpinned(store.todayItems))
-                        let carried = carriedSectionEnabled ? arranged(unpinned(store.carriedItems)) : []
-                        if !today.isEmpty {
-                            sectionHeader("Today", count: today.count, isPrimary: true)
-                                .padding(.top, pinned.isEmpty ? 0 : 8)
-                            ForEach(today) { item in
-                                taskRow(item)
-                            }
-                        }
-                        if !carried.isEmpty {
-                            sectionHeader("Carried over", count: carried.count)
-                                .padding(.top, 8)
-                            ForEach(carried) { item in
-                                taskRow(item)
-                            }
-                        }
-                        let upcoming = showTomorrow ? arranged(unpinned(store.upcomingItems)) : []
-                        if !upcoming.isEmpty {
-                            sectionHeader(store.upcomingLabel, count: upcoming.count)
-                                .padding(.top, 8)
-                            ForEach(upcoming) { item in
-                                taskRow(item)
-                            }
-                        }
-                        if backlogSectionEnabled {
-                            collapsibleSection(
-                                title: "BACKLOG",
-                                items: unpinned(store.backlogItems),
-                                isExpanded: $backlogExpanded,
-                                helpText: "Tasks under \"## Backlog\" in the file"
-                            )
-                        }
-                        if archiveSectionEnabled {
-                            collapsibleSection(
-                                title: "ARCHIVE",
-                                items: unpinned(store.archiveItems),
-                                isExpanded: $archiveExpanded,
-                                helpText: "Tasks under \"## Archive\" in the file"
-                            )
-                        }
-                        if pinned.isEmpty && today.isEmpty && carried.isEmpty && upcoming.isEmpty
-                            && store.statusMessage == nil {
-                            emptyState
-                        }
+                        taskRows(group.items)
                     }
                 }
-                .scrollIndicators(.hidden)
-                .padding(.leading, notebookWritingInset)
+            }
+        }
+    }
+
+    /// A row scrolled off or went away. If the pointer was over it, it never
+    /// gets the hover exit, and a horizontal swipe would still aim at it.
+    private func rowHidden(_ rowID: String) {
+        guard let hovered = swipe.hoveredID, let item = store.item(withID: hovered),
+              store.rowID(for: item) == rowID else { return }
+        swipe.hoveredID = nil
     }
 
     private func configureSwipeCoordinator() {
@@ -828,21 +873,14 @@ struct DrawerView: View {
             .filter { !$0.items.isEmpty }
     }
 
-    /// Collapsible task group (Backlog, Archive): chevron header with a
-    /// count, rows shown only while expanded, grouped under their "### "
-    /// subheadings. Renders nothing when empty.
-    @ViewBuilder
-    private func collapsibleSection(
+    /// Collapsible task group (Backlog, Archive) header: chevron and count.
+    /// Its rows follow it in the list only while expanded.
+    private func collapsibleHeader(
         title: String,
-        items: [TodoItem],
+        count: Int,
         isExpanded: Binding<Bool>,
         helpText: String
     ) -> some View {
-        // The collapsed header only needs a count; skip the group/sort work
-        // until the section is actually open. The count matches what grouping
-        // would show (only the hide-completed filter changes it).
-        let count = items.lazy.filter(matchesTaskFilter).count
-        if count > 0 {
             Button {
                 if reduceMotion {
                     isExpanded.wrappedValue.toggle()
@@ -876,25 +914,19 @@ struct DrawerView: View {
             .buttonStyle(.plain)
             .padding(.top, 8)
             .help(helpText)
-            if isExpanded.wrappedValue {
-                ForEach(grouped(items)) { group in
-                    if let subtitle = group.title {
-                        Text(theme.usesXPChrome ? subtitle : subtitle.uppercased())
-                            .font(theme.usesXPChrome
-                                  ? FontLoader.xpFont(size: 9, weight: .semibold)
-                                  : .system(size: 9, weight: .semibold))
-                            .tracking(theme.usesXPChrome ? 0 : 0.6)
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 8)
-                            .padding(.top, 6)
-                            .padding(.bottom, 2)
-                    }
-                    ForEach(group.items) { item in
-                        taskRow(item)
-                    }
-                }
-            }
-        }
+    }
+
+    private func subsectionTitle(_ subtitle: String) -> some View {
+        Text(theme.usesXPChrome ? subtitle : subtitle.uppercased())
+            .font(theme.usesXPChrome
+                  ? FontLoader.xpFont(size: 9, weight: .semibold)
+                  : .system(size: 9, weight: .semibold))
+            .tracking(theme.usesXPChrome ? 0 : 0.6)
+            .foregroundStyle(.tertiary)
+            .padding(.horizontal, 8)
+            .padding(.top, 6)
+            .padding(.bottom, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// One task row, wired so its note editor can ask the panel for the
@@ -1131,3 +1163,61 @@ private struct BureauModeButton: View {
     }
 }
 #endif
+
+/// A task in the list, keyed by the store's row id.
+private struct TaskListItem: Identifiable {
+    let id: String
+    let item: TodoItem
+}
+
+/// The List's NSTableView keeps AppKit's default 17 pt gap between columns,
+/// which insets its one column 8.5 pt on each side. Rows should run edge to
+/// edge like the stack they replaced, so the gap is zeroed, and again whenever
+/// SwiftUI updates or resizes the list in case it resets it.
+private struct FullWidthListRows: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); apply() }
+        override func layout() { super.layout(); apply() }
+        func apply() {
+            guard let table = Self.table(near: self), table.intercellSpacing.width != 0 else { return }
+            table.intercellSpacing.width = 0
+            table.sizeLastColumnToFit()
+        }
+        /// The list sits beside this background view, so look in the nearest
+        /// ancestors' subtrees, and only take the table whose scroll view
+        /// fills exactly this view's frame: the panel holds other tables.
+        static func table(near view: NSView) -> NSTableView? {
+            let mine = view.convert(view.bounds, to: nil)
+            guard view.window != nil, mine.width > 0 else { return nil }
+            func find(_ v: NSView, _ depth: Int) -> NSTableView? {
+                if let t = v as? NSTableView, let sv = t.enclosingScrollView,
+                   sv.convert(sv.bounds, to: nil).insetBy(dx: -0.5, dy: -0.5).contains(mine),
+                   mine.insetBy(dx: -0.5, dy: -0.5).contains(sv.convert(sv.bounds, to: nil)) {
+                    return t
+                }
+                guard depth > 0 else { return nil }
+                for s in v.subviews { if let t = find(s, depth - 1) { return t } }
+                return nil
+            }
+            var ancestor = view.superview
+            for _ in 0..<3 {
+                guard let a = ancestor else { return nil }
+                if let t = find(a, 6) { return t }
+                ancestor = a.superview
+            }
+            return nil
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) { DispatchQueue.main.async { view.apply() } }
+}
+
+/// The row look every list row shares: tight insets, no separator, no fill.
+private struct TaskListRowStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .listRowInsets(EdgeInsets(top: 2.5, leading: 0, bottom: 2.5, trailing: 0))
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+    }
+}

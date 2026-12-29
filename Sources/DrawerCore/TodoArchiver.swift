@@ -44,7 +44,9 @@ public enum TodoArchiver {
         // Phase 1: find done-task blocks under dated sections older than cutoff.
         var blocksToMove: [[String]] = []
         var indicesToRemove = Set<Int>()
-        var currentKey: String?
+        // Decided once per heading: a DateFormatter parse per line was most
+        // of the cost of a reload on a large file.
+        var inSweepableSection = false
         var inFence = false
         var i = 0
         while i < lines.count {
@@ -54,13 +56,15 @@ public enum TodoArchiver {
             }
             if inFence { i += 1; continue }
             if line.hasPrefix("## ") {
-                currentKey = TodoParser.sectionKey(fromHeading: line)
+                // Only sweep real dated sections strictly older than the cutoff.
+                if let key = TodoParser.sectionKey(fromHeading: line) {
+                    inSweepableSection = TodoParser.isValidDate(key) && key < cutoff
+                } else {
+                    inSweepableSection = false
+                }
                 i += 1; continue
             }
-            // Only sweep real dated sections strictly older than the cutoff.
-            guard let key = currentKey,
-                  TodoParser.isValidDate(key), key < cutoff,
-                  isDoneTask(line)
+            guard inSweepableSection, isDoneTask(line)
             else { i += 1; continue }
 
             // Gather the task line plus its indented note lines.
@@ -88,6 +92,8 @@ public enum TodoArchiver {
     }
 
     private static func isDoneTask(_ line: String) -> Bool {
+        // Cheap filter before the regex: a done task always has one of these.
+        guard line.contains("- [x]") || line.contains("- [X]") else { return false }
         guard let m = line.wholeMatch(of: #/^\s*- \[([ xX/])\] (.*)$/#) else { return false }
         let marker = String(m.1).lowercased()
         return marker == "x"

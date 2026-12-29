@@ -41,11 +41,25 @@ public final class TodoStore: ObservableObject {
     /// display sits one row higher for each of these, so its position has to be
     /// shifted down before it runs. Each entry is dropped when its own delete
     /// publishes, because from then on the display already counts without it.
-    private var pendingDeletes: [(section: String, ordinal: Int)] = []
+    private(set) var pendingDeletes: [(section: String, ordinal: Int)] = []
     /// The position numbering the visible items belong to. Commands carry it so
     /// the worker can tell them whether it still holds.
     private var displayEpoch = 0
     private var calendarObservers: [NSObjectProtocol] = []
+
+    /// The sections as the file last said, before pending edits are drawn on
+    /// top. The published arrays are these plus `patches`.
+    private var base = TodoSections()
+    /// Row identity that survives a toggle or rename, keyed by `TodoItem.id`.
+    /// The id holds the raw line, so it changes with every edit; the list keys
+    /// its rows (and their expanded and editing state) by this instead.
+    private var rowIDs: [String: String] = [:]
+    private var nextRowID = 0
+    /// Edits the user made that the file has not confirmed yet, oldest first.
+    /// Each one is shown right away and dropped when its own queued operation
+    /// publishes: by then the file either has it (success) or never will.
+    private var patches: [(seq: Int, row: String, patch: TodoPatch)] = []
+    private var nextPatch = 0
 
     public convenience init(
         fileURL: URL,
@@ -80,6 +94,11 @@ public final class TodoStore: ObservableObject {
         watcher.stop()
         fileURL = url
         fileToken += 1
+        // Pending edits, row identities and delete shifts belong to the old file.
+        patches.removeAll()
+        rowIDs = [:]
+        pendingDeletes.removeAll()
+        refreshDisplay()
         watcher = FileWatcher(directory: url.deletingLastPathComponent(), pollFile: url)
         watcher.onChange = { [weak self] in self?.reload() }
         watcher.start()
@@ -160,7 +179,7 @@ public final class TodoStore: ObservableObject {
 
     public func toggle(_ item: TodoItem) {
         let target = target(for: item)
-        mutate { data, ours in
+        mutate(showing: .toggle, on: item) { data, ours in
             try TodoWriteback.toggle(target: target.trusting(ours), in: data)
         }
     }
@@ -171,10 +190,14 @@ public final class TodoStore: ObservableObject {
         if let ordinal = target.ordinal {
             pendingDeletes.append((item.sectionDate, ordinal))
         }
-        mutate(retiringADelete: shifting) { data, ours in
+        mutate(retiringADelete: shifting, showing: .delete, on: item) { data, ours in
             try TodoWriteback.delete(target: target.trusting(ours), in: data)
         }
     }
+
+    /// The item's row identity: stable across toggles, renames and note edits,
+    /// unlike `id`. Key list rows by this.
+    public func rowID(for item: TodoItem) -> String { rowIDs[item.id] ?? item.id }
 
     /// Looks up a currently displayed item by its id, across every section.
     /// Lets the swipe coordinator act on a row it only knows by id.
@@ -187,7 +210,7 @@ public final class TodoStore: ObservableObject {
 
     public func setInProgress(_ item: TodoItem, _ inProgress: Bool) {
         let target = target(for: item)
-        mutate { data, ours in
+        mutate(showing: .inProgress(inProgress), on: item) { data, ours in
             try TodoWriteback.setInProgress(
                 target: target.trusting(ours), inProgress: inProgress, in: data)
         }
@@ -195,7 +218,7 @@ public final class TodoStore: ObservableObject {
 
     public func setNote(_ item: TodoItem, _ note: String) {
         let target = target(for: item)
-        mutate { data, ours in
+        mutate(showing: .note(note), on: item) { data, ours in
             try TodoWriteback.setNote(target: target.trusting(ours), note: note, in: data)
         }
     }
@@ -203,14 +226,14 @@ public final class TodoStore: ObservableObject {
     public func setColor(_ item: TodoItem, _ color: String?) {
         if let color, !TodoParser.taskColorKeys.contains(color) { return }
         let target = target(for: item)
-        mutate { data, ours in
+        mutate(showing: .color(color), on: item) { data, ours in
             try TodoWriteback.setTaskMetadata(target: target.trusting(ours), key: "color", value: color, in: data)
         }
     }
 
     public func setPriority(_ item: TodoItem, _ priority: TodoPriority?) {
         let target = target(for: item)
-        mutate { data, ours in
+        mutate(showing: .priority(priority), on: item) { data, ours in
             try TodoWriteback.setTaskMetadata(target: target.trusting(ours), key: "priority", value: priority?.rawValue, in: data)
         }
     }
@@ -277,7 +300,7 @@ public final class TodoStore: ObservableObject {
         let trimmed = newTitle.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty, trimmed != item.title else { return }
         let target = target(for: item)
-        mutate { data, ours in
+        mutate(showing: .title(trimmed), on: item) { data, ours in
             try TodoWriteback.rename(target: target.trusting(ours), to: trimmed, in: data)
         }
     }
@@ -290,6 +313,7 @@ public final class TodoStore: ObservableObject {
     @discardableResult
     private func enqueue(
         retiringADelete: Bool = false,
+        patch: Int? = nil,
         _ operation: @escaping @Sendable (TodoFileWorker) async -> TodoFileOutcome
     ) -> Task<Void, Never> {
         let worker = worker
@@ -306,9 +330,14 @@ public final class TodoStore: ObservableObject {
             await previousPublish?.value
             let outcome = await file.value
             guard let self else { return }
-            defer { self.finished(retiringADelete: retiringADelete) }
-            guard self.fileToken == token else { return }
-            self.publish(outcome)
+            // An old file's delete was cleared from `pendingDeletes` at the switch.
+            defer { self.finished(retiringADelete: retiringADelete && self.fileToken == token) }
+            // Whatever the outcome, this edit is no longer pending: on success
+            // the snapshot shows it, on failure the row goes back to the file.
+            let retiring = self.patches.first { $0.seq == patch }
+            if let patch { self.patches.removeAll { $0.seq == patch } }
+            if self.fileToken == token { self.publish(outcome, retiring: retiring.map { ($0.row, $0.patch) }) }
+            if patch != nil { self.refreshDisplay() }
         }
         publishChain = publish
         pending += 1
@@ -344,11 +373,17 @@ public final class TodoStore: ObservableObject {
 
     private func mutate(
         retiringADelete: Bool = false,
+        showing patch: TodoPatch,
+        on item: TodoItem,
         _ transform: @escaping @Sendable (Data, Bool) throws -> Data
     ) {
         let today = todayProvider()
         let epoch = displayEpoch
-        enqueue(retiringADelete: retiringADelete) {
+        let seq = nextPatch
+        nextPatch += 1
+        patches.append((seq, rowID(for: item), patch))
+        refreshDisplay()
+        enqueue(retiringADelete: retiringADelete, patch: seq) {
             await $0.mutate(today: today, epoch: epoch, transform)
         }
     }
@@ -364,12 +399,14 @@ public final class TodoStore: ObservableObject {
         }
     }
 
-    private func publish(_ outcome: TodoFileOutcome) {
+    /// `retiring` is the edit this outcome is the write of, if any: the one
+    /// row whose changed line may keep its identity.
+    private func publish(_ outcome: TodoFileOutcome, retiring: (row: String, patch: TodoPatch)? = nil) {
         switch outcome {
         case .unchanged:
             break
         case let .display(snapshot):
-            apply(snapshot)
+            apply(snapshot, retiring: retiring)
         case .missingFile:
             clearSections()
             statusMessage = "No drawer file yet"
@@ -384,25 +421,22 @@ public final class TodoStore: ObservableObject {
     }
 
     private func clearSections() {
-        todayItems = []
-        carriedItems = []
-        upcomingItems = []
+        base = .init()
+        refreshDisplay()
         upcomingLabel = ""
-        backlogItems = []
-        archiveItems = []
     }
 
-    private func apply(_ snapshot: TodoDisplaySnapshot) {
+    private func apply(_ snapshot: TodoDisplaySnapshot, retiring: (row: String, patch: TodoPatch)? = nil) {
         displayEpoch = snapshot.epoch
-        // Publish only what actually changed. An edit usually touches one
-        // section; the other five publishes would re-evaluate every
-        // subscriber's body for nothing. The compares are cheap value
-        // equality on the visible items.
-        if todayItems != snapshot.today { todayItems = snapshot.today }
-        if carriedItems != snapshot.carried { carriedItems = snapshot.carried }
-        if upcomingItems != snapshot.upcoming { upcomingItems = snapshot.upcoming }
-        if backlogItems != snapshot.backlog { backlogItems = snapshot.backlog }
-        if archiveItems != snapshot.archive { archiveItems = snapshot.archive }
+        let next = TodoSections(
+            today: snapshot.today, carried: snapshot.carried, upcoming: snapshot.upcoming,
+            backlog: snapshot.backlog, archive: snapshot.archive)
+        if next != base {
+            rowIDs = Self.carryRowIDs(
+                from: base.all, rowIDs, to: next.all, ownEdit: retiring, counter: &nextRowID)
+            base = next
+        }
+        refreshDisplay()
         let label: String
         if let next = snapshot.upcomingDate {
             label = next == Self.dayAfter(todayProvider()) ? "Tomorrow" : next
@@ -411,6 +445,71 @@ public final class TodoStore: ObservableObject {
         }
         if upcomingLabel != label { upcomingLabel = label }
         if statusMessage != nil { statusMessage = nil }
+    }
+
+    /// Publishes `base` with the pending edits drawn on top. Only arrays that
+    /// actually changed are assigned: an edit usually touches one section, and
+    /// the other publishes would re-evaluate every subscriber for nothing.
+    private func refreshDisplay() {
+        let shown = patches.isEmpty ? base : base.map { items in
+            items.compactMap { item in
+                let row = rowIDs[item.id] ?? item.id
+                var out: TodoItem? = item
+                for p in patches where p.row == row { out = out.flatMap(p.patch.apply) }
+                return out
+            }
+        }
+        if todayItems != shown.today { todayItems = shown.today }
+        if carriedItems != shown.carried { carriedItems = shown.carried }
+        if upcomingItems != shown.upcoming { upcomingItems = shown.upcoming }
+        if backlogItems != shown.backlog { backlogItems = shown.backlog }
+        if archiveItems != shown.archive { archiveItems = shown.archive }
+    }
+
+    /// Gives each new item the row identity of the old item it continues: the
+    /// same line (same id), else, for the app's own edit landing (`ownEdit`),
+    /// that row's task at the same position when the result is exactly what
+    /// the edit should produce and its section kept its task count. Any other
+    /// changed line, such as a task another app replaced in place, is a new
+    /// row, so an editor or draft left open on the old task cannot be saved
+    /// over the new text.
+    static func carryRowIDs(
+        from old: [TodoItem], _ oldIDs: [String: String], to new: [TodoItem],
+        ownEdit: (row: String, patch: TodoPatch)? = nil, counter: inout Int
+    ) -> [String: String] {
+        var out: [String: String] = [:]
+        out.reserveCapacity(new.count)
+        var used = Set<String>()
+        var unmatched: [TodoItem] = []
+        for item in new {
+            if let row = oldIDs[item.id], used.insert(row).inserted {
+                out[item.id] = row
+            } else {
+                unmatched.append(item)
+            }
+        }
+        guard !unmatched.isEmpty else { return out }
+        var carried: (place: String, row: String, expected: TodoItem)?
+        if let ownEdit,
+           let item = old.first(where: { (oldIDs[$0.id] ?? $0.id) == ownEdit.row }),
+           !used.contains(ownEdit.row),
+           let expected = ownEdit.patch.apply(item),
+           old.filter({ $0.sectionDate == item.sectionDate }).count
+               == new.filter({ $0.sectionDate == item.sectionDate }).count {
+            carried = (item.sectionDate + "|" + String(item.ordinal), ownEdit.row, expected)
+        }
+        for item in unmatched {
+            if let c = carried, c.place == item.sectionDate + "|" + String(item.ordinal),
+               item.shows(sameAs: c.expected), used.insert(c.row).inserted {
+                out[item.id] = c.row
+            } else {
+                counter += 1
+                let row = "row" + String(counter)
+                used.insert(row)
+                out[item.id] = row
+            }
+        }
+        return out
     }
 
     static func dayAfter(_ date: String) -> String? {
@@ -442,6 +541,71 @@ public final class TodoStore: ObservableObject {
                 }
             }
         }
+    }
+}
+
+/// The five lists the drawer shows, as one value.
+struct TodoSections: Equatable {
+    var today: [TodoItem] = []
+    var carried: [TodoItem] = []
+    var upcoming: [TodoItem] = []
+    var backlog: [TodoItem] = []
+    var archive: [TodoItem] = []
+
+    var all: [TodoItem] { today + carried + upcoming + backlog + archive }
+
+    func map(_ f: ([TodoItem]) -> [TodoItem]) -> TodoSections {
+        TodoSections(
+            today: f(today), carried: f(carried), upcoming: f(upcoming),
+            backlog: f(backlog), archive: f(archive))
+    }
+}
+
+/// An edit shown before the file confirms it. Each mirrors what its
+/// TodoWriteback call does to the line, so the confirmed snapshot looks the
+/// same and nothing jumps when it lands.
+enum TodoPatch: Equatable {
+    case toggle
+    case inProgress(Bool)
+    case title(String)
+    case note(String)
+    case color(String?)
+    case priority(TodoPriority?)
+    case delete
+
+    func apply(_ item: TodoItem) -> TodoItem? {
+        var done = item.isDone, progress = item.isInProgress
+        var title = item.title, minutes = item.minutes, note = item.note
+        var color = item.color, priority = item.priority
+        switch self {
+        case .delete: return nil
+        // A done task goes back to blank; blank or "/" becomes done.
+        case .toggle: done.toggle(); progress = false
+        case .inProgress(let on): done = false; progress = on
+        case .title(let text): (title, minutes) = TodoParser.titleAndMinutes(text[...])
+        case .color(let key): color = key
+        case .priority(let level): priority = level
+        case .note(let text):
+            let lines = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                .components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+            note = lines == [""] ? nil : lines.joined(separator: "\n")
+        }
+        return TodoItem(
+            rawLine: item.rawLine, title: title, isDone: done, isInProgress: progress,
+            minutes: minutes, sectionDate: item.sectionDate, occurrence: item.occurrence,
+            ordinal: item.ordinal, subsection: item.subsection, note: note,
+            color: color, priority: priority)
+    }
+}
+
+extension TodoItem {
+    /// Same visible task, whatever the raw line looks like.
+    func shows(sameAs other: TodoItem) -> Bool {
+        title == other.title && minutes == other.minutes && isDone == other.isDone
+            && isInProgress == other.isInProgress && note == other.note
+            && subsection == other.subsection
+            && color == other.color && priority == other.priority
     }
 }
 
