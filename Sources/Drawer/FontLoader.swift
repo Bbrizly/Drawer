@@ -17,7 +17,7 @@ enum FontLoader {
     static func registerBundledFonts() {
         guard !didRegister else { return }
         didRegister = true
-        guard let dir = Bundle.module.url(forResource: "Fonts", withExtension: nil),
+        guard let dir = Bundle.drawerResources.url(forResource: "Fonts", withExtension: nil),
               let urls = try? FileManager.default.contentsOfDirectory(
                 at: dir, includingPropertiesForKeys: nil
               )
@@ -67,4 +67,12 @@ enum FontLoader {
         if families.contains("Arial") { return "Arial" }
         return xpFamily
     }
+}
+
+extension Bundle {
+    /// `Bundle.module` looks beside Contents and then in the build folder of the
+    /// Mac that compiled it, never in Contents/Resources where the packaged app
+    /// keeps the bundle. On any other Mac that is a crash at launch.
+    static let drawerResources: Bundle = Bundle.main.resourceURL
+        .flatMap { Bundle(url: $0.appendingPathComponent("Drawer_Drawer.bundle")) } ?? .module
 }
