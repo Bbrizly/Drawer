@@ -20,8 +20,13 @@ struct MobileTaskRow: View {
 
     var body: some View {
         ZStack {
-            swipeReveals
+            // Only the side being dragged is drawn. Both layers used to sit under a
+            // transparent row at rest, so "Doing" and "Delete" covered every title.
+            if dragOffset != 0 {
+                swipeReveals
+            }
             rowContent
+                .background(DrawerPalette.canvas)
                 .offset(x: dragOffset)
         }
         .contentShape(Rectangle())
@@ -106,29 +111,32 @@ struct MobileTaskRow: View {
         return item.isInProgress ? "Clear in progress" : "Mark in progress"
     }
 
+    @ViewBuilder
     private var swipeReveals: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: leadingActionIcon)
-                    .font(.system(size: 17, weight: .bold))
-                Text(leadingActionTitle)
-                    .font(.caption.weight(.bold))
+        Group {
+            if dragOffset > 0 {
+                HStack(spacing: 8) {
+                    Image(systemName: leadingActionIcon)
+                        .font(.system(size: 17, weight: .bold))
+                    Text(leadingActionTitle)
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.leading, 18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .background(.tint)
+            } else {
+                HStack(spacing: 8) {
+                    Text("Delete")
+                        .font(.caption.weight(.bold))
+                    Image(systemName: "trash.fill")
+                        .font(.system(size: 15, weight: .bold))
+                }
+                .foregroundStyle(.white)
+                .padding(.trailing, 18)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .background(Color.red)
             }
-            .foregroundStyle(.white)
-            .padding(.leading, 18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(.tint)
-
-            HStack(spacing: 8) {
-                Text("Delete")
-                    .font(.caption.weight(.bold))
-                Image(systemName: "trash.fill")
-                    .font(.system(size: 15, weight: .bold))
-            }
-            .foregroundStyle(.white)
-            .padding(.trailing, 18)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            .background(Color.red)
         }
         .accessibilityHidden(true)
     }
