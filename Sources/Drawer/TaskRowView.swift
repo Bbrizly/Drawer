@@ -39,6 +39,7 @@ struct TaskRowView: View, Equatable {
     @Environment(CelebrationCenter.self) private var celebration
     @Environment(SwipeCoordinator.self) private var swipe
     @Environment(WorkClock.self) private var workClock
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isCheckboxHovering = false
     @State private var isRowHovering = false
     /// Where the checkbox sits, for aiming the confetti. A `Box`, not `@State`:
@@ -108,6 +109,11 @@ struct TaskRowView: View, Equatable {
         theme.usesXPChrome && (isRowHovering || item.isInProgress || isTrackedActive)
     }
 
+    private var isSolidCard: Bool {
+        taskColorMode == "solid" && item.color != nil
+            && !item.isInProgress && !isTrackedActive && !xpRowHighlighted
+    }
+
     private var rowContent: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
@@ -122,7 +128,7 @@ struct TaskRowView: View, Equatable {
                 }
 
                 if let priority = item.priority {
-                    Image(systemName: priority == .high ? "exclamationmark" : "flag.fill")
+                    Image(systemName: priority == .high ? "exclamationmark" : priority == .medium ? "flag.fill" : "flag")
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(priority == .high ? theme.danger : theme.accent)
                         .help("\(priority.rawValue.capitalized) priority")
@@ -151,8 +157,6 @@ struct TaskRowView: View, Equatable {
                         .foregroundStyle(
                             xpRowHighlighted
                                 ? AnyShapeStyle(Color.white)
-                                : taskColorMode == "solid" && item.color != nil && !item.isInProgress && !isTrackedActive
-                                    ? AnyShapeStyle(Palette.cardInk.color.opacity(item.isDone ? 0.6 : 1))
                                 : AnyShapeStyle(item.isDone ? Color.secondary : Color.primary)
                         )
                         .fixedSize(horizontal: false, vertical: true) // wrap, never truncate
@@ -257,6 +261,8 @@ struct TaskRowView: View, Equatable {
             onQueue: bureauQueueAction,
             onUnqueue: bureauUnqueueAction
         ))
+        // Solid cards are pale in every theme, so they need dark ink.
+        .environment(\.colorScheme, isSolidCard ? .light : colorScheme)
     }
 
     /// The Bureau context menu, factored into a modifier so the row body stays
