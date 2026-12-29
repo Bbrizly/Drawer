@@ -95,8 +95,14 @@ final class DrawerVisualRenderTests: XCTestCase {
         let sample = """
         ## 2026-06-07
         - [ ] Finish the product walkthrough (15m)
+            <!-- drawer:color blue -->
+            <!-- drawer:priority high -->
         - [ ] Reply to the design feedback
+            <!-- drawer:color yellow -->
+        - [ ] Pick the photos for the post, the long title wraps to a second line
+            <!-- drawer:priority low -->
         - [x] Review the launch checklist
+            <!-- drawer:color green -->
         ## 2026-06-06
         - [ ] Send the follow-up notes (10m)
         ## 2026-06-08
@@ -127,6 +133,7 @@ final class DrawerVisualRenderTests: XCTestCase {
         )
 
         let size = NSSize(width: 320, height: 600)
+        UserDefaults.standard.set(320.0, forKey: "panelWidth")
         // DrawerView reads its theme from @AppStorage("drawerTheme"), so drive
         // it through UserDefaults rather than the environment (DrawerView
         // re-injects its own theme, which would override an outer .environment).
@@ -170,7 +177,26 @@ final class DrawerVisualRenderTests: XCTestCase {
             to: outputURL.appendingPathComponent("drawer-glass-active-dark.png")
         )
         timer.reset()
-        UserDefaults.standard.removeObject(forKey: "drawerTheme")
+
+        defer {
+            for key in ["drawerTheme", "panelWidth", "taskColorMode", "taskPriorityFilter"] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        for (key, value, name) in [
+            ("taskColorMode", "solid", "solid"), ("taskPriorityFilter", "medium", "no-match"),
+        ] {
+            UserDefaults.standard.set(value, forKey: key)
+            for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                try render(
+                    DrawerView(
+                        store: store, timer: timer, pomodoroTimer: pomodoroTimer, workClock: workClock),
+                    appearance: appearance,
+                    size: size,
+                    to: outputURL.appendingPathComponent("drawer-\(name)-\(look).png")
+                )
+            }
+        }
     }
 
     func testRenderSettingsWhenRequested() throws {
@@ -198,6 +224,13 @@ final class DrawerVisualRenderTests: XCTestCase {
             size: NSSize(width: 440, height: 580),
             scrollOffset: 1420,
             to: outputURL.appendingPathComponent("settings-timers-dark.png")
+        )
+
+        try render(
+            AppearanceSettingsView().background(Color(nsColor: .windowBackgroundColor)),
+            appearance: .darkAqua,
+            size: NSSize(width: 540, height: 1100),
+            to: outputURL.appendingPathComponent("settings-appearance-dark.png")
         )
 
         UserDefaults.standard.set(DrawerTheme.pixel.rawValue, forKey: "drawerTheme")

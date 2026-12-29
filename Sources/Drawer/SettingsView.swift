@@ -203,7 +203,7 @@ private struct BoardSettingsView: View {
     }
 }
 
-private struct AppearanceSettingsView: View {
+struct AppearanceSettingsView: View {
     @AppStorage("drawerTheme") private var themeRaw = DrawerTheme.default.rawValue
     @AppStorage("appFontDesign") private var appFontDesign = "theme"
     @AppStorage("taskFontSize") private var taskFontSize = 13.0
@@ -269,14 +269,14 @@ private struct AppearanceSettingsView: View {
                 if taskColorMode == "tint" {
                     HStack {
                         Text("Tint strength")
-                        Slider(value: $taskColorOpacity, in: 0.04...1.0, step: 0.01)
+                        Slider(value: $taskColorOpacity, in: 0.04...1.0)
                         Text("\(Int(taskColorOpacity * 100))%")
                             .font(.caption)
                             .monospacedDigit()
                             .frame(width: 38, alignment: .trailing)
                     }
                 }
-                SettingsCaption("Choose a color or priority from a task's context menu, or edit its Drawer metadata.")
+                SettingsCaption("Right click a task to give it a color or a priority.")
             }
         }
         .formStyle(.grouped)
