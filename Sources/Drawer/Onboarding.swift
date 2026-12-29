@@ -405,7 +405,7 @@ struct DrawerMark: View {
     private static let shutArt = load("logo-shut")
 
     private static func load(_ name: String) -> NSImage {
-        guard let url = Bundle.module.url(forResource: name, withExtension: "png"),
+        guard let url = Bundle.drawerResources.url(forResource: name, withExtension: "png"),
               let art = NSImage(contentsOf: url)
         else { return NSImage() }
         return art
@@ -429,7 +429,7 @@ struct AppLogo: View {
     /// host or an unsigned run would hand back a generic folder, and a
     /// stand-in logo is worse than no walkthrough.
     private static let icon: NSImage = {
-        if let url = Bundle.module.url(forResource: "app-icon", withExtension: "png"),
+        if let url = Bundle.drawerResources.url(forResource: "app-icon", withExtension: "png"),
            let art = NSImage(contentsOf: url) {
             return art
         }

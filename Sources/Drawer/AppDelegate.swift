@@ -286,7 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         // The Drawer mark, drawn as a template so it tints for light and dark menu bars.
-        if let url = Bundle.module.url(forResource: "menubar-logo", withExtension: "png"),
+        if let url = Bundle.drawerResources.url(forResource: "menubar-logo", withExtension: "png"),
            let logo = NSImage(contentsOf: url) {
             logo.size = NSSize(width: 18, height: 16)
             logo.isTemplate = true
@@ -691,7 +691,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func baseStatusImage() -> NSImage? {
-        if let url = Bundle.module.url(forResource: "menubar-logo", withExtension: "png"),
+        if let url = Bundle.drawerResources.url(forResource: "menubar-logo", withExtension: "png"),
            let logo = NSImage(contentsOf: url) {
             logo.size = NSSize(width: 18, height: 16)
             logo.isTemplate = true
