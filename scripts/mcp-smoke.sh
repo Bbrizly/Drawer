@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end smoke test for drawer-mcp: spawn the binary and drive a real MCP
-# stdio exchange (initialize -> add_task -> list_tasks -> toggle_task), then
-# assert the drawer file changed. Uses the id returned by list_tasks (not a
+# stdio exchange (initialize -> add_task -> list_tasks -> toggle_task, then the
+# board tools), then assert the files changed. Uses the id returned by list_tasks (not a
 # hardcoded format) and fails on any bad response, missing tool, or crash.
 # Requires python3. Run: scripts/mcp-smoke.sh
 set -euo pipefail
@@ -13,7 +13,8 @@ BIN="$(swift build --target drawer-mcp --show-bin-path)/drawer-mcp"
 TMP="$(mktemp -t drawer-mcp-smoke)"
 FILE="$TMP.md"
 # Clean up both temp names on every exit path, not just success.
-trap 'rm -f "$TMP" "$FILE"' EXIT
+export DRAWER_IDEAS="$TMP.ideas"
+trap 'rm -rf "$TMP" "$FILE" "$DRAWER_IDEAS"' EXIT
 
 BIN="$BIN" FILE="$FILE" python3 - <<'PY'
 import json, os, signal, subprocess, sys
@@ -81,11 +82,23 @@ toggled = call(4, "toggle_task", {"id": match["id"]})
 if not toggled.get("done"):
     fail(f"toggle_task did not report done: {toggled}")
 
+ideas = os.environ["DRAWER_IDEAS"]
+if call(5, "list_boards", {}) != []:
+    fail("list_boards should be empty with no board file")
+card = call(6, "add_board_card", {"board": "Smoke", "title": "smoke card", "color": "blue"})
+with open(f"{ideas}/inbox/{card['id']}.json") as f:
+    if json.load(f)["title"] != "smoke card":
+        fail("the inbox file does not hold the card")
+send({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+      "params": {"name": "add_board_card", "arguments": {"board": "Smoke", "title": "x", "color": "teal"}}})
+if not read_result(7).get("isError"):
+    fail("add_board_card took an unknown color")
+
 proc.stdin.close(); proc.wait(timeout=5)
 
 content = open(file_path).read()
 if "- [x] smoke task (25m)" not in content:
     fail(f"file does not show the checked task:\n{content}")
 
-print("SMOKE PASS: initialize + add + list + toggle drove the file to a checked task")
+print("SMOKE PASS: a task was added and checked, and a board card is waiting in the inbox")
 PY

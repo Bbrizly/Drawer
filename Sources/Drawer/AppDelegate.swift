@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var store: TodoStore!
     private var notesStore: NotesStore!
     private var boardStore: BoardStore!
+    private var boardInboxWatcher: FileWatcher!
     private var parkingLotStore: ParkingLotStore!
     private var teleprompter: TeleprompterController!
     private var focusTimer: FocusTimer!
@@ -133,6 +134,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notesStore.load()
         boardStore = BoardStore(directory: AppPaths.ideasDirectory)
         boardStore.load()
+        // The folder has to exist before it can be watched.
+        let inbox = BoardInbox.directory(in: boardStore.directory)
+        try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        boardInboxWatcher = FileWatcher(directory: inbox)
+        boardInboxWatcher.onChange = { [weak self] in
+            MainActor.assumeIsolated { self?.boardStore.importInbox() }
+        }
+        boardInboxWatcher.start()
+        boardStore.importInbox()
         parkingLotStore = ParkingLotStore(fileURL: AppPaths.parkingLotFile)
         parkingLotStore.start()
         teleprompter = TeleprompterController(store: notesStore)
