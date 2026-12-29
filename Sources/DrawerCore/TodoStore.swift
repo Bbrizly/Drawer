@@ -605,6 +605,7 @@ extension TodoItem {
         title == other.title && minutes == other.minutes && isDone == other.isDone
             && isInProgress == other.isInProgress && note == other.note
             && subsection == other.subsection
+            && color == other.color && priority == other.priority
     }
 }
 
