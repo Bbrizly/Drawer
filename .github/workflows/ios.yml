@@ -8,15 +8,19 @@ on:
       - ios-storage-hardening
     paths:
       - "iOS/**"
-      - "Sources/DrawerCore/**"
-      - "Tests/DrawerCoreTests/**"
+      - "Sources/**"
+      - "Resources/**"
+      - "Tests/**"
+      - "Makefile"
       - "Package.swift"
       - ".github/workflows/ios.yml"
   pull_request:
     paths:
       - "iOS/**"
-      - "Sources/DrawerCore/**"
-      - "Tests/DrawerCoreTests/**"
+      - "Sources/**"
+      - "Resources/**"
+      - "Tests/**"
+      - "Makefile"
       - "Package.swift"
       - ".github/workflows/ios.yml"
 
@@ -46,6 +50,16 @@ jobs:
         run: make app
       - name: Verify packaged app signature
         run: codesign --verify --strict --verbose=2 Drawer.app
+      - name: Launch it with the build folder gone
+        shell: bash
+        run: |
+          mv .build "$RUNNER_TEMP/build"
+          H="$RUNNER_TEMP/home"; mkdir -p "$H"; echo "- [ ] hi" > "$H/Drawer.md"
+          ./Drawer.app/Contents/MacOS/Drawer -didOnboard YES -didRegisterLoginItem YES \
+            -drawerFilePath "$H/Drawer.md" > launch.log 2>&1 &
+          PID=$!
+          sleep 10
+          kill "$PID" || { cat launch.log; exit 1; }
 
   ios-release-gate:
     name: iOS app, widget and release
