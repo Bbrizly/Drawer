@@ -226,6 +226,13 @@ final class DrawerVisualRenderTests: XCTestCase {
             to: outputURL.appendingPathComponent("settings-timers-dark.png")
         )
 
+        try render(
+            AppearanceSettingsView().background(Color(nsColor: .windowBackgroundColor)),
+            appearance: .darkAqua,
+            size: NSSize(width: 540, height: 1100),
+            to: outputURL.appendingPathComponent("settings-appearance-dark.png")
+        )
+
         UserDefaults.standard.set(DrawerTheme.pixel.rawValue, forKey: "drawerTheme")
         try renderSettings(
             appearance: .darkAqua,

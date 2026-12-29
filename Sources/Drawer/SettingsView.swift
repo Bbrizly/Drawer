@@ -203,7 +203,7 @@ private struct BoardSettingsView: View {
     }
 }
 
-private struct AppearanceSettingsView: View {
+struct AppearanceSettingsView: View {
     @AppStorage("drawerTheme") private var themeRaw = DrawerTheme.default.rawValue
     @AppStorage("appFontDesign") private var appFontDesign = "theme"
     @AppStorage("taskFontSize") private var taskFontSize = 13.0
