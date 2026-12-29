@@ -133,6 +133,7 @@ final class DrawerVisualRenderTests: XCTestCase {
         )
 
         let size = NSSize(width: 320, height: 600)
+        UserDefaults.standard.set(320.0, forKey: "panelWidth")
         // DrawerView reads its theme from @AppStorage("drawerTheme"), so drive
         // it through UserDefaults rather than the environment (DrawerView
         // re-injects its own theme, which would override an outer .environment).
@@ -178,7 +179,7 @@ final class DrawerVisualRenderTests: XCTestCase {
         timer.reset()
 
         defer {
-            for key in ["drawerTheme", "taskColorMode", "taskPriorityFilter"] {
+            for key in ["drawerTheme", "panelWidth", "taskColorMode", "taskPriorityFilter"] {
                 UserDefaults.standard.removeObject(forKey: key)
             }
         }
