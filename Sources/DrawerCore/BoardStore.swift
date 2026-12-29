@@ -119,6 +119,58 @@ public final class BoardStore: ObservableObject {
         }
     }
 
+    /// Puts the cards waiting in `inbox/` on their boards, making a board that
+    /// does not exist yet, as one undo step. A card's file is deleted only once
+    /// board.json holds it, and a card already on a board is not added twice.
+    public func importInbox() {
+        let pending = BoardInbox.pending(in: directory)
+        guard !pending.isEmpty else { return }
+        let known = Set(document.boards.flatMap { $0.items.map(\.id) })
+        let fresh = pending.map(\.request).filter { !known.contains($0.id) }
+        if !fresh.isEmpty { snapshot() }
+        for request in fresh {
+            let index: Int
+            if let found = document.boards.firstIndex(where: {
+                $0.name.caseInsensitiveCompare(request.board) == .orderedSame
+            }) {
+                index = found
+            } else {
+                document.boards.append(BoardRecord(name: request.board))
+                index = document.boards.count - 1
+            }
+            let items = document.boards[index].items
+            let spot = Self.freeSpot(among: items)
+            document.boards[index].items.append(BoardItem(
+                id: request.id, kind: .text,
+                x: Double(spot.x), y: Double(spot.y), width: 220, height: 140,
+                z: (items.map(\.z).max() ?? 0) + 1, created: now(),
+                title: request.title, body: request.body, color: request.color))
+        }
+        saveTask?.cancel()
+        saveTask = nil
+        guard let data = try? Self.encoder.encode(document),
+              (try? writeOrdered(data, generation: nextGeneration())) != nil
+        else { return }
+        for file in pending { try? FileManager.default.removeItem(at: file.url) }
+    }
+
+    /// The first open slot in rows of five, reading from the board's top left.
+    private static func freeSpot(among items: [BoardItem]) -> CGPoint {
+        let left = items.map(\.x).min() ?? 0
+        let top = items.map { $0.y + $0.height }.max() ?? 0
+        var n = 0
+        while true {
+            let slot = CGRect(
+                x: left + Double(n % 5) * 240, y: top - 140 - Double(n / 5) * 160,
+                width: 220, height: 140)
+            let taken = items.contains {
+                CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height).intersects(slot)
+            }
+            if !taken { return slot.origin }
+            n += 1
+        }
+    }
+
     // MARK: mutations
 
     @discardableResult

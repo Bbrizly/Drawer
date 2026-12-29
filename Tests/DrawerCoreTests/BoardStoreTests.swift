@@ -152,6 +152,48 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(try kept.map { try Data(contentsOf: $0) }, [bad])
     }
 
+    func testInboxCardsLandOnTheirBoardsOnceAndAreSaved() throws {
+        let store = makeStore()
+        store.addText(title: "Mine", body: "", at: .zero)
+        let active = store.document.activeBoardID
+        let cards = (0..<7).map { BoardCardRequest(board: "Lantern", title: "Card \($0)", color: "blue") }
+        for card in cards { try BoardInbox.add(card, in: dir) }
+        try BoardInbox.add(BoardCardRequest(board: "ideas", title: "Beside mine"), in: dir)
+        store.importInbox()
+
+        XCTAssertEqual(store.document.activeBoardID, active)
+        XCTAssertEqual(store.document.boards.map(\.name), ["Ideas", "Lantern"])
+        XCTAssertEqual(store.document.boards[0].items.count, 2)
+        XCTAssertEqual(Set(store.document.boards[1].items.map(\.id)), Set(cards.map(\.id)))
+        for board in store.document.boards {
+            let rects = board.items.map { CGRect(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
+            for i in rects.indices {
+                XCTAssertFalse(rects[(i + 1)...].contains { $0.intersects(rects[i]) })
+            }
+        }
+        let inbox = BoardInbox.directory(in: dir)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: inbox.path), [])
+
+        // A file left by a crash after the save must not make a second card.
+        try BoardInbox.add(cards[0], in: dir)
+        let reloaded = makeStore()
+        reloaded.load()
+        reloaded.importInbox()
+        XCTAssertEqual(reloaded.document.boards[1].items.count, 7)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: inbox.path), [])
+    }
+
+    func testInboxCardsWaitWhenTheBoardCannotBeSaved() throws {
+        struct Boom: Error {}
+        let store = BoardStore(
+            directory: dir, debounce: 0, readData: { try Data(contentsOf: $0) },
+            writeData: { _, _ in throw Boom() }, now: { Date() })
+        try BoardInbox.add(BoardCardRequest(board: "Ideas", title: "Wait"), in: dir)
+        store.importInbox()
+        let inbox = BoardInbox.directory(in: dir)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: inbox.path).count, 1)
+    }
+
     func testAddBoardSelectsEmptyBoardAndKeepsPreviousBoard() {
         let store = makeStore()
         let firstID = store.document.activeBoardID

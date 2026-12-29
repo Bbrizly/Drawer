@@ -30,6 +30,66 @@ let appSupport = FileManager.default
     ?? FileManager.default.homeDirectoryForCurrentUser
 let workLogURL = appSupport.appendingPathComponent("Drawer/work-sessions.jsonl")
 
+// The same order the app uses: the Ideas folder set in Settings, the picked data
+// folder, then Application Support. DRAWER_IDEAS overrides it for tests.
+let ideasURL: URL = {
+    func pref(_ key: String) -> String? {
+        let value = CFPreferencesCopyAppValue(
+            key as CFString, "com.bbrizly.drawer" as CFString) as? String
+        return value?.isEmpty == false ? value : nil
+    }
+    if let path = ProcessInfo.processInfo.environment["DRAWER_IDEAS"] ?? pref("ideasDirectoryPath") {
+        return URL(fileURLWithPath: path)
+    }
+    if let folder = pref("dataFolderPath") {
+        return URL(fileURLWithPath: folder).appendingPathComponent("Ideas")
+    }
+    return appSupport.appendingPathComponent("Drawer/Ideas")
+}()
+
+struct BoardDTO: Encodable {
+    struct Card: Encodable { let id: UUID, title: String, body: String?, color: String? }
+    let name: String
+    let cards: [Card]
+    let images: Int
+}
+
+func listBoards() throws -> [BoardDTO] {
+    let file = ideasURL.appendingPathComponent("board.json")
+    guard FileManager.default.fileExists(atPath: file.path) else { return [] }
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    return try decoder.decode(BoardDocument.self, from: Data(contentsOf: file)).boards.map { board in
+        BoardDTO(
+            name: board.name,
+            cards: board.items.filter { $0.kind == .text }.map {
+                .init(id: $0.id, title: $0.title ?? "", body: $0.body, color: $0.color)
+            },
+            images: board.items.filter { $0.kind == .image }.count)
+    }
+}
+
+func addBoardCard(_ args: [String: Value]?) throws -> BoardCardRequest {
+    func text(_ key: String) -> String? {
+        let value = string(args, key)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return value?.isEmpty == false ? value : nil
+    }
+    guard let title = text("title"), title.count <= 500 else {
+        throw ToolArgumentError("add_board_card needs a title of 500 characters or less.")
+    }
+    guard let board = text("board"), board.count <= 100 else {
+        throw ToolArgumentError("add_board_card needs a board name of 100 characters or less.")
+    }
+    let body = text("body"), color = text("color")
+    guard (body?.count ?? 0) <= 4096 else { throw ToolArgumentError("body is limited to 4096 characters.") }
+    if let color, !TodoParser.taskColorKeys.contains(color) {
+        throw ToolArgumentError("color must be one of \(TodoParser.taskColorKeys.joined(separator: ", ")).")
+    }
+    let request = BoardCardRequest(board: board, title: title, body: body, color: color)
+    try BoardInbox.add(request, in: ideasURL)
+    return request
+}
+
 let todayProvider: @Sendable () -> String = {
     let f = DateFormatter()
     // POSIX locale: a Buddhist/Japanese system calendar would otherwise
@@ -231,6 +291,25 @@ let tools: [Tool] = [
             "required": .array([.string("date"), .string("entries")]),
         ])
     ),
+    Tool(
+        name: "list_boards",
+        description: "List the idea boards with their text cards. Images are only counted.",
+        inputSchema: .object(["type": .string("object"), "properties": .object([:])])
+    ),
+    Tool(
+        name: "add_board_card",
+        description: "Put a text card on an idea board, one board per project. A board that does not exist is created. It shows up at once if Drawer is open, or when it next opens; list_boards shows it after that. color is one of yellow, pink, blue, green, purple, gray.",
+        inputSchema: .object([
+            "type": .string("object"),
+            "properties": .object([
+                "board": .object(["type": .string("string")]),
+                "title": .object(["type": .string("string")]),
+                "body": .object(["type": .string("string")]),
+                "color": .object(["type": .string("string")]),
+            ]),
+            "required": .array([.string("board"), .string("title")]),
+        ])
+    ),
 ]
 
 // MARK: - Server
@@ -280,6 +359,12 @@ await server.withMethodHandler(CallTool.self) { params in
             guard let date = string(args, "date") else { return fail("write_day_plan requires a date.") }
             return ok(try await gateway.writeDayPlan(
                 date: date, entries: try planEntries(args), replace: bool(args, "replace") ?? false))
+
+        case "list_boards":
+            return ok(try listBoards())
+
+        case "add_board_card":
+            return ok(try addBoardCard(args))
 
         default:
             return fail("Unknown tool: \(params.name)")
