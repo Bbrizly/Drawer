@@ -95,8 +95,14 @@ final class DrawerVisualRenderTests: XCTestCase {
         let sample = """
         ## 2026-06-07
         - [ ] Finish the product walkthrough (15m)
+            <!-- drawer:color blue -->
+            <!-- drawer:priority high -->
         - [ ] Reply to the design feedback
+            <!-- drawer:color yellow -->
+        - [ ] Pick the photos for the post, the long title wraps to a second line
+            <!-- drawer:priority low -->
         - [x] Review the launch checklist
+            <!-- drawer:color green -->
         ## 2026-06-06
         - [ ] Send the follow-up notes (10m)
         ## 2026-06-08
@@ -170,7 +176,26 @@ final class DrawerVisualRenderTests: XCTestCase {
             to: outputURL.appendingPathComponent("drawer-glass-active-dark.png")
         )
         timer.reset()
-        UserDefaults.standard.removeObject(forKey: "drawerTheme")
+
+        defer {
+            for key in ["drawerTheme", "taskColorMode", "taskPriorityFilter"] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        for (key, value, name) in [
+            ("taskColorMode", "solid", "solid"), ("taskPriorityFilter", "medium", "no-match"),
+        ] {
+            UserDefaults.standard.set(value, forKey: key)
+            for (look, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                try render(
+                    DrawerView(
+                        store: store, timer: timer, pomodoroTimer: pomodoroTimer, workClock: workClock),
+                    appearance: appearance,
+                    size: size,
+                    to: outputURL.appendingPathComponent("drawer-\(name)-\(look).png")
+                )
+            }
+        }
     }
 
     func testRenderSettingsWhenRequested() throws {

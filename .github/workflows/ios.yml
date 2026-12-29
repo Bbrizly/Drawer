@@ -37,6 +37,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: swift test
+        env:
+          DRAWER_RENDER_DIR: ${{ runner.temp }}/renders
+          DRAWER_SETTINGS_RENDER_DIR: ${{ runner.temp }}/renders
+      - uses: actions/upload-artifact@v7
+        with:
+          name: panel-renders
+          path: ${{ runner.temp }}/renders
+          retention-days: 7
 
   macos-regression:
     name: macOS Drawer release package
