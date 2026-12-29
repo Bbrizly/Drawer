@@ -9,6 +9,7 @@ on:
     paths:
       - "iOS/**"
       - "Sources/**"
+      - "Resources/**"
       - "Tests/**"
       - "Makefile"
       - "Package.swift"
@@ -17,6 +18,7 @@ on:
     paths:
       - "iOS/**"
       - "Sources/**"
+      - "Resources/**"
       - "Tests/**"
       - "Makefile"
       - "Package.swift"
