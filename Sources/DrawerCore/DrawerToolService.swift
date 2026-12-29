@@ -232,7 +232,8 @@ public struct DrawerToolService: Sendable {
             out += items.map {
                 TaskDTO(
                     id: $0.id, title: $0.title, done: $0.isDone, inProgress: $0.isInProgress,
-                    minutes: $0.minutes, section: section, date: $0.sectionDate, note: $0.note
+                    minutes: $0.minutes, section: section, date: $0.sectionDate, note: $0.note,
+                    color: $0.color, priority: $0.priority
                 )
             }
         }
@@ -259,6 +260,8 @@ public struct TaskDTO: Codable, Equatable, Sendable {
     public let section: String
     public let date: String
     public let note: String?
+    public let color: String?
+    public let priority: TodoPriority?
 }
 
 public struct ToggleResult: Codable, Equatable, Sendable {

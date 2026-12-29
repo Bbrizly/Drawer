@@ -200,6 +200,21 @@ public final class TodoStore: ObservableObject {
         }
     }
 
+    public func setColor(_ item: TodoItem, _ color: String?) {
+        if let color, !TodoParser.taskColorKeys.contains(color) { return }
+        let target = target(for: item)
+        mutate { data, ours in
+            try TodoWriteback.setTaskMetadata(target: target.trusting(ours), key: "color", value: color, in: data)
+        }
+    }
+
+    public func setPriority(_ item: TodoItem, _ priority: TodoPriority?) {
+        let target = target(for: item)
+        mutate { data, ours in
+            try TodoWriteback.setTaskMetadata(target: target.trusting(ours), key: "priority", value: priority?.rawValue, in: data)
+        }
+    }
+
     /// Commits a day plan through the shared PlanWriter (the same path the MCP
     /// server uses). Throws PlanWriter's validation errors so the caller can
     /// surface a rejection instead of silently doing nothing.

@@ -1,5 +1,11 @@
 import Foundation
 
+public enum TodoPriority: String, CaseIterable, Codable, Sendable {
+    case high
+    case medium
+    case low
+}
+
 public struct TodoItem: Equatable, Identifiable, Sendable {
     public let id: String          // sectionDate + "|" + occurrence + "|" + rawLine
     public let rawLine: String     // exact line as in the file (no trailing \r)
@@ -27,6 +33,8 @@ public struct TodoItem: Equatable, Identifiable, Sendable {
     /// Identity ignores it: a task is still the same task with or without
     /// a note, so editing the note never changes `id`.
     public let note: String?
+    public let color: String?
+    public let priority: TodoPriority?
 
     public init(
         rawLine: String,
@@ -38,7 +46,9 @@ public struct TodoItem: Equatable, Identifiable, Sendable {
         occurrence: Int = 0,
         ordinal: Int = 0,
         subsection: String? = nil,
-        note: String? = nil
+        note: String? = nil,
+        color: String? = nil,
+        priority: TodoPriority? = nil
     ) {
         self.id = sectionDate + "|" + String(occurrence) + "|" + rawLine
         self.rawLine = rawLine
@@ -51,6 +61,8 @@ public struct TodoItem: Equatable, Identifiable, Sendable {
         self.ordinal = ordinal
         self.subsection = subsection
         self.note = note
+        self.color = color
+        self.priority = priority
     }
 }
 

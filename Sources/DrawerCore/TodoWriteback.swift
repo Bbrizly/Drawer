@@ -162,23 +162,68 @@ public enum TodoWriteback {
 
         let indent = String(line.text.prefix { $0 == " " || $0 == "\t" }) + "    "
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let metadata = (index + 1..<lines.endIndex).prefix { roles[$0] == .note }
+            .filter { TodoParser.isDrawerMetadataLine(lines[$0].text) }
         var insertion = Data()
-        if !trimmed.isEmpty {
+        if !trimmed.isEmpty || !metadata.isEmpty {
             // Task line had no trailing newline (last line of file): add one
             // before the note so the block sits on its own lines.
             if line.contentRange.upperBound == line.fullRange.upperBound {
                 insertion.append(newline)
             }
+        }
+        if !trimmed.isEmpty {
             for noteLine in trimmed.components(separatedBy: "\n") {
                 let clean = noteLine.trimmingCharacters(in: .whitespaces)
                 insertion.append(Data((indent + clean).utf8))
                 insertion.append(newline)
             }
         }
+        for metadataIndex in metadata {
+            if let last = insertion.last, !isLineEnding(last) { insertion.append(newline) }
+            insertion.append(data.subdata(in: lines[metadataIndex].fullRange))
+        }
 
         var out = data
         out.replaceSubrange(line.fullRange.upperBound..<blockEnd, with: insertion)
         return out
+    }
+
+    public static func setTaskMetadata(
+        target: TodoTarget, key: String, value: String?, in data: Data
+    ) throws -> Data {
+        guard (key == "color" && (value == nil || TodoParser.taskColorKeys.contains(value!)))
+                || (key == "priority" && (value == nil || TodoPriority(rawValue: value!.lowercased()) != nil))
+        else { throw WritebackError.lineNotFound }
+        let (lines, roles, index) = try find(target, in: data)
+        let line = lines[index]
+        let newline = preferredNewline(in: lines, data: data)
+        let blockEnd = noteBlockEnd(index, lines, roles)
+        let indent = String(line.text.prefix { $0 == " " || $0 == "\t" }) + "    "
+        let replacement = value.map { Data((indent + "<!-- drawer:\(key) \($0) -->" + String(decoding: newline, as: UTF8.self)).utf8) }
+        var out = Data()
+        var found = false
+        if line.contentRange.upperBound == line.fullRange.upperBound, replacement != nil {
+            out.append(newline)
+        }
+        if index + 1 < lines.endIndex {
+            for child in (index + 1)..<lines.endIndex {
+                guard roles[child] == .note else { break }
+                if TodoParser.drawerMetadata(lines[child].text)?.key == key {
+                    if !found, let replacement { out.append(replacement) }
+                    found = true
+                } else {
+                    out.append(data.subdata(in: lines[child].fullRange))
+                }
+            }
+        }
+        if !found, let replacement {
+            if let last = out.last, !isLineEnding(last) { out.append(newline) }
+            out.append(replacement)
+        }
+        var result = data
+        result.replaceSubrange(line.fullRange.upperBound..<blockEnd, with: out)
+        return result
     }
 
     /// Appends "- [ ] title" to the end of today's section, creating the

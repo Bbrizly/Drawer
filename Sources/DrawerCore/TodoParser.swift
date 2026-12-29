@@ -105,6 +105,18 @@ public enum TodoParser {
         text.trimmingCharacters(in: .whitespaces).hasPrefix("<!-- drawer:")
     }
 
+    static func drawerMetadata(_ text: String) -> (key: String, value: String)? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard trimmed.hasPrefix("<!-- drawer:"), trimmed.hasSuffix("-->") else { return nil }
+        let body = trimmed.dropFirst("<!-- drawer:".count).dropLast(3)
+            .trimmingCharacters(in: .whitespaces)
+        let parts = body.split(maxSplits: 1, omittingEmptySubsequences: true, whereSeparator: \.isWhitespace)
+        guard parts.count == 2 else { return nil }
+        return (String(parts[0]), String(parts[1]).trimmingCharacters(in: .whitespaces))
+    }
+
+    public static let taskColorKeys = ["yellow", "pink", "blue", "green", "purple", "gray"]
+
     /// Per-line classification, produced with the exact fence and
     /// note-consumption rules of `parse`. Writers consult this instead of
     /// tracking fences themselves, so an edit can never disagree with what
@@ -233,9 +245,18 @@ public enum TodoParser {
                 title = String(m.title[..<d.titleEnd]).trimmingCharacters(in: .whitespaces)
             }
             var noteLines: [String] = []
+            var color: String?
+            var priority: TodoPriority?
             var j = i + 1
             while j < lines.count, isDescriptionLine(lines[j]) {
-                if !isDrawerMetadataLine(lines[j]) {
+                if let metadata = drawerMetadata(lines[j]) {
+                    let value = metadata.value.lowercased()
+                    if metadata.key == "color", taskColorKeys.contains(value) {
+                        color = value
+                    } else if metadata.key == "priority" {
+                        priority = TodoPriority(rawValue: value)
+                    }
+                } else if !isDrawerMetadataLine(lines[j]) {
                     noteLines.append(lines[j].trimmingCharacters(in: .whitespaces))
                 }
                 j += 1
@@ -250,7 +271,8 @@ public enum TodoParser {
                 rawLine: line, title: title, isDone: isDone,
                 isInProgress: isInProgress,
                 minutes: minutes, sectionDate: date, occurrence: occurrence,
-                ordinal: ordinal, subsection: currentSubsection, note: note
+                ordinal: ordinal, subsection: currentSubsection, note: note,
+                color: color, priority: priority
             ))
             i = j
         }
