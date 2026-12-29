@@ -140,6 +140,18 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.document.items.first?.title, "Idea")
     }
 
+    func testUnreadableBoardIsMovedAsideNotOverwritten() throws {
+        let bad = Data("{ not a board".utf8)
+        try bad.write(to: dir.appendingPathComponent("board.json"))
+        let store = makeStore()
+        store.load()
+        store.addText(title: "New", body: "")
+        store.saveNow()
+        let kept = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("board-unreadable-") }
+        XCTAssertEqual(try kept.map { try Data(contentsOf: $0) }, [bad])
+    }
+
     func testAddBoardSelectsEmptyBoardAndKeepsPreviousBoard() {
         let store = makeStore()
         let firstID = store.document.activeBoardID

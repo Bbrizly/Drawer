@@ -89,11 +89,14 @@ public final class BoardStore: ObservableObject {
     }
 
     /// Reads board.json into memory. A missing or unreadable file leaves an
-    /// empty board (best-effort, like the notes scratchpad).
+    /// empty board. An unreadable one is moved aside first, because the next
+    /// autosave would write the empty board over it.
     public func load() {
         guard let data = try? readData(boardFile),
               let doc = try? Self.decoder.decode(BoardDocument.self, from: data)
         else {
+            let aside = directory.appendingPathComponent("board-unreadable-\(UUID().uuidString).json")
+            try? FileManager.default.moveItem(at: boardFile, to: aside)
             document = BoardDocument()
             viewportRevision += 1
             return
