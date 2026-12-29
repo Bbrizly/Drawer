@@ -46,6 +46,13 @@ jobs:
         run: make app
       - name: Verify packaged app signature
         run: codesign --verify --strict --verbose=2 Drawer.app
+      - name: Zip the app
+        run: ditto -c -k --keepParent Drawer.app Drawer-macOS.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Drawer-macOS
+          path: Drawer-macOS.zip
+          retention-days: 7
 
   ios-release-gate:
     name: iOS app, widget and release
