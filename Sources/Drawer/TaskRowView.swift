@@ -34,6 +34,8 @@ struct TaskRowView: View, Equatable {
     #endif
     /// Settings > Text. Titles use it directly; notes ride two points under.
     @AppStorage("taskFontSize") private var taskFontSize = 13.0
+    @AppStorage("taskColorMode") private var taskColorMode = "tint"
+    @AppStorage("taskColorOpacity") private var taskColorOpacity = 0.14
     @Environment(CelebrationCenter.self) private var celebration
     @Environment(SwipeCoordinator.self) private var swipe
     @Environment(WorkClock.self) private var workClock
@@ -111,6 +113,22 @@ struct TaskRowView: View, Equatable {
             HStack(alignment: .top, spacing: 8) {
                 checkbox
 
+                if let color = item.color {
+                    Image(systemName: "circle.fill")
+                        .font(.system(size: 8))
+                        .foregroundStyle(theme.cardColor(color))
+                        .help("\(color.capitalized) task color")
+                        .accessibilityLabel("\(color.capitalized) task color")
+                }
+
+                if let priority = item.priority {
+                    Image(systemName: priority == .high ? "exclamationmark" : "flag.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(priority == .high ? theme.danger : theme.accent)
+                        .help("\(priority.rawValue.capitalized) priority")
+                        .accessibilityLabel("\(priority.rawValue.capitalized) priority")
+                }
+
                 if isEditingTitle {
                     // Vertical axis so a long title wraps while you edit it,
                     // instead of scrolling sideways in a one line field.
@@ -133,6 +151,8 @@ struct TaskRowView: View, Equatable {
                         .foregroundStyle(
                             xpRowHighlighted
                                 ? AnyShapeStyle(Color.white)
+                                : taskColorMode == "solid" && item.color != nil && !item.isInProgress && !isTrackedActive
+                                    ? AnyShapeStyle(Palette.cardInk.color)
                                 : AnyShapeStyle(item.isDone ? Color.secondary : Color.primary)
                         )
                         .fixedSize(horizontal: false, vertical: true) // wrap, never truncate
@@ -230,7 +250,9 @@ struct TaskRowView: View, Equatable {
                 swipe.hoveredID = nil
             }
         }
-        .modifier(BureauRowMenu(
+        .modifier(TaskRowMenu(
+            item: item,
+            store: store,
             queued: bureauQueuedFlag,
             onQueue: bureauQueueAction,
             onUnqueue: bureauUnqueueAction
@@ -310,6 +332,9 @@ struct TaskRowView: View, Equatable {
                     .fill(Palette.xpSelection.opacity(
                         item.isInProgress || isTrackedActive ? 1 : 0.72
                     ))
+            } else if let color = item.color, taskColorMode != "off" {
+                Rectangle()
+                    .fill(theme.cardColor(color).opacity(taskColorMode == "solid" ? 0.75 : taskColorOpacity))
             } else {
                 Rectangle().fill(Color.clear)
             }
@@ -317,6 +342,8 @@ struct TaskRowView: View, Equatable {
             let shape = RoundedRectangle(cornerRadius: theme.rowCornerRadius, style: .continuous)
             if item.isInProgress || isTrackedActive {
                 shape.fill(theme.accent.opacity(isRowHovering ? 0.22 : 0.16))
+            } else if let color = item.color, taskColorMode != "off" {
+                shape.fill(theme.cardColor(color).opacity(taskColorMode == "solid" ? 0.75 : taskColorOpacity))
             } else if isRowHovering {
                 shape.fill(theme.primaryInk.opacity(0.06))
             } else {
@@ -544,21 +571,38 @@ struct TaskRowView: View, Equatable {
 
 #if canImport(DrawerBureau)
 import DrawerBureau
+#endif
 
-/// Adds the "Queue for Bureau" / "Remove from Bureau" right-click item (spec
-/// Decision 1, copy from `BureauCopy`). A no-op when no action is wired in, so
-/// a row with the flag off keeps its exact current behavior (no context menu).
-private struct BureauRowMenu: ViewModifier {
+/// Adds task metadata actions and, when enabled, the Bureau queue action.
+private struct TaskRowMenu: ViewModifier {
+    let item: TodoItem
+    let store: TodoStore
     let queued: Bool
     let onQueue: (() -> Void)?
     let onUnqueue: (() -> Void)?
 
-    @ViewBuilder
     func body(content: Content) -> some View {
-        if onQueue == nil, onUnqueue == nil {
-            content
-        } else {
-            content.contextMenu {
+        content.contextMenu {
+            Menu("Color") {
+                Button("None") { store.setColor(item, nil) }
+                Divider()
+                ForEach(TodoParser.taskColorKeys, id: \.self) { key in
+                    Button { store.setColor(item, key) } label: {
+                        Label(key.capitalized, systemImage: item.color == key ? "checkmark" : "circle.fill")
+                    }
+                }
+            }
+            Menu("Priority") {
+                Button("None") { store.setPriority(item, nil) }
+                Divider()
+                ForEach(TodoPriority.allCases, id: \.self) { priority in
+                    Button { store.setPriority(item, priority) } label: {
+                        Label(priority.rawValue.capitalized, systemImage: item.priority == priority ? "checkmark" : "circle")
+                    }
+                }
+            }
+            #if canImport(DrawerBureau)
+            if onQueue != nil || onUnqueue != nil {
                 if queued {
                     Button(BureauCopy.unqueueMenuItem, systemImage: "xmark.bin") {
                         onUnqueue?()
@@ -569,15 +613,7 @@ private struct BureauRowMenu: ViewModifier {
                     }
                 }
             }
+            #endif
         }
     }
 }
-#else
-/// The module is gone: the row menu is nothing at all.
-private struct BureauRowMenu: ViewModifier {
-    let queued: Bool
-    let onQueue: (() -> Void)?
-    let onUnqueue: (() -> Void)?
-    func body(content: Content) -> some View { content }
-}
-#endif

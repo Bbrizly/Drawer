@@ -39,6 +39,20 @@ task's note:
     Mention the broken heater too.
 ```
 
+A task can also carry a color and a priority. Put them under the task, after
+the note, as indented comments:
+
+```
+- [ ] Ship the report (45m)
+    Write the summary and add the charts.
+    <!-- drawer:color blue -->
+    <!-- drawer:priority high -->
+```
+
+- Colors: `yellow`, `pink`, `blue`, `green`, `purple`, `gray`.
+- Priorities: `high`, `medium`, `low`.
+- Leave any other `<!-- drawer:... -->` line where it is. Drawer wrote it.
+
 ## Sections
 
 - Dated headings are days. Tasks on dates before today carry over until done.

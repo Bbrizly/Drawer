@@ -47,6 +47,8 @@ struct DrawerView: View {
     @FocusState private var addFieldFocused: Bool
     @AppStorage("hideCompleted") private var hideCompleted = false
     @AppStorage("uncheckedFirst") private var uncheckedFirst = false
+    @AppStorage("taskColorFilter") private var taskColorFilter = "all"
+    @AppStorage("taskPriorityFilter") private var taskPriorityFilter = "all"
     @AppStorage("showTomorrow") private var showTomorrow = true
     @AppStorage("backlogExpanded") private var backlogExpanded = false
     @AppStorage("archiveExpanded") private var archiveExpanded = false
@@ -497,23 +499,38 @@ struct DrawerView: View {
         Menu {
             Toggle("Hide completed", isOn: $hideCompleted)
             Toggle("Unchecked first", isOn: $uncheckedFirst)
+            Divider()
+            Picker("Color", selection: $taskColorFilter) {
+                Text("All colors").tag("all")
+                ForEach(TodoParser.taskColorKeys, id: \.self) { key in
+                    Text(key.capitalized).tag(key)
+                }
+            }
+            .pickerStyle(.menu)
+            Picker("Priority", selection: $taskPriorityFilter) {
+                Text("All priorities").tag("all")
+                ForEach(TodoPriority.allCases, id: \.self) { priority in
+                    Text(priority.rawValue.capitalized).tag(priority.rawValue)
+                }
+            }
+            .pickerStyle(.menu)
         } label: {
             if theme.usesXPChrome {
                 XPToolbarIcon(
                     systemName: "line.3.horizontal.decrease",
-                    active: hideCompleted || uncheckedFirst
+                    active: hideCompleted || uncheckedFirst || filtersByMetadata
                 )
             } else {
                 Image(systemName: "line.3.horizontal.decrease")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(
-                        hideCompleted || uncheckedFirst
+                        hideCompleted || uncheckedFirst || filtersByMetadata
                             ? AnyShapeStyle(theme.accent)
                             : AnyShapeStyle(.secondary)
                     )
                     .frame(width: 30, height: 30)
                     .background(
-                        hideCompleted || uncheckedFirst
+                        hideCompleted || uncheckedFirst || filtersByMetadata
                             ? theme.accent.opacity(0.14)
                             : Color.clear,
                         in: RoundedRectangle(cornerRadius: 9, style: .continuous)
@@ -824,9 +841,7 @@ struct DrawerView: View {
         // The collapsed header only needs a count; skip the group/sort work
         // until the section is actually open. The count matches what grouping
         // would show (only the hide-completed filter changes it).
-        let count = hideCompleted
-            ? items.lazy.filter { !$0.isDone }.count
-            : items.count
+        let count = items.lazy.filter(matchesTaskFilter).count
         if count > 0 {
             Button {
                 if reduceMotion {
@@ -1013,11 +1028,15 @@ struct DrawerView: View {
             Image(systemName: "checkmark.circle")
                 .font(.system(size: 26, weight: .light))
                 .foregroundStyle(.tertiary)
-            Text(hideCompleted && !(store.todayItems.isEmpty && store.carriedItems.isEmpty)
+            Text(filtersByMetadata
+                 ? "No tasks match the filter"
+                 : hideCompleted && !(store.todayItems.isEmpty && store.carriedItems.isEmpty)
                  ? "All done for today"
                  : "Nothing planned for today")
                 .font(theme.uiFont(size: 17, weight: .semibold))
-            Text("Add a task or enjoy the clear list.")
+            Text(filtersByMetadata
+                 ? "Change the color or priority in the filter menu."
+                 : "Add a task or enjoy the clear list.")
                 .font(theme.uiFont(size: 12))
                 .foregroundStyle(.secondary)
         }
@@ -1028,10 +1047,7 @@ struct DrawerView: View {
     /// Applies the user's filter/sort prefs. Sort is stable (keeps file order
     /// within each group).
     private func arranged(_ items: [TodoItem]) -> [TodoItem] {
-        var out = items
-        if hideCompleted {
-            out = out.filter { !$0.isDone }
-        }
+        var out = items.filter(matchesTaskFilter)
         if uncheckedFirst {
             out = out.enumerated()
                 .sorted { a, b in
@@ -1041,6 +1057,16 @@ struct DrawerView: View {
                 .map(\.element)
         }
         return out
+    }
+
+    private var filtersByMetadata: Bool {
+        taskColorFilter != "all" || taskPriorityFilter != "all"
+    }
+
+    private func matchesTaskFilter(_ item: TodoItem) -> Bool {
+        (!hideCompleted || !item.isDone)
+            && (taskColorFilter == "all" || item.color == taskColorFilter)
+            && (taskPriorityFilter == "all" || item.priority?.rawValue == taskPriorityFilter)
     }
 
     /// Every in-progress task, in the order its section would have shown it.
@@ -1053,7 +1079,7 @@ struct DrawerView: View {
         out += store.upcomingItems.filter(\.isInProgress)
         out += store.backlogItems.filter(\.isInProgress)
         out += store.archiveItems.filter(\.isInProgress)
-        if hideCompleted { out = out.filter { !$0.isDone } }
+        out = out.filter(matchesTaskFilter)
         return out
     }
 

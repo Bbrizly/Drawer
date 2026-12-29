@@ -207,6 +207,8 @@ private struct AppearanceSettingsView: View {
     @AppStorage("drawerTheme") private var themeRaw = DrawerTheme.default.rawValue
     @AppStorage("appFontDesign") private var appFontDesign = "theme"
     @AppStorage("taskFontSize") private var taskFontSize = 13.0
+    @AppStorage("taskColorMode") private var taskColorMode = "tint"
+    @AppStorage("taskColorOpacity") private var taskColorOpacity = 0.14
 
     var body: some View {
         Form {
@@ -256,6 +258,25 @@ private struct AppearanceSettingsView: View {
                     "Font restyles the whole drawer. Theme default keeps each theme's own face. "
                     + "Size sets task titles. Notes sit two points smaller."
                 )
+            }
+            Section("Task colors") {
+                Picker("Style", selection: $taskColorMode) {
+                    Text("Off").tag("off")
+                    Text("Subtle tint").tag("tint")
+                    Text("Solid fill").tag("solid")
+                }
+                .pickerStyle(.segmented)
+                if taskColorMode == "tint" {
+                    HStack {
+                        Text("Tint strength")
+                        Slider(value: $taskColorOpacity, in: 0.04...1.0, step: 0.01)
+                        Text("\(Int(taskColorOpacity * 100))%")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .frame(width: 38, alignment: .trailing)
+                    }
+                }
+                SettingsCaption("Choose a color or priority from a task's context menu, or edit its Drawer metadata.")
             }
         }
         .formStyle(.grouped)

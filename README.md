@@ -73,7 +73,7 @@ Tasks are markdown checkboxes under a dated heading.
 - [x] Done task
 ```
 
-A `##` heading with a date starts a day, and the tasks under it belong to that day. Weekday prefixes like `## Mon 2026-07-04` work too. `## Backlog` and `## Archive` collect tasks with no date and show collapsed at the bottom. Inside those, `###` subheadings become group labels. A duration like `(15m)`sets the focus timer hint for a task.
+A `##` heading with a date starts a day, and the tasks under it belong to that day. Weekday prefixes like `## Mon 2026-07-04` work too. `## Backlog` and `## Archive` collect tasks with no date and show collapsed at the bottom. Inside those, `###` subheadings become group labels. A duration like `(15m)` sets the focus timer hint for a task.
 
 Indent lines right under a task to give it a description. Everything indented until the next blank line is the note.
 
@@ -82,6 +82,17 @@ Indent lines right under a task to give it a description. Everything indented un
     Ask about the lease renewal.
     Mention the broken heater too.
 ```
+
+A task can carry a color and a priority. Right click it in Drawer, or write them yourself under the note:
+
+```
+- [ ] Ship the report (45m)
+    Write the summary and add the charts.
+    <!-- drawer:color blue -->
+    <!-- drawer:priority high -->
+```
+
+Colors are `yellow`, `pink`, `blue`, `green`, `purple` and `gray`. Priorities are `high`, `medium` and `low`. Markdown apps hide these lines.
 
 It is meant to be easy to write by hand or by an AI. That is the whole format.
 
