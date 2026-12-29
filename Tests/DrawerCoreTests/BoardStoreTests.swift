@@ -152,6 +152,26 @@ final class BoardStoreTests: XCTestCase {
         XCTAssertEqual(try kept.map { try Data(contentsOf: $0) }, [bad])
     }
 
+    func testBoardThatCannotBeReadOnceComesBack() throws {
+        let first = makeStore()
+        first.addText(title: "Mine", body: "")
+        first.saveNow()
+        try BoardInbox.add(BoardCardRequest(board: "Ideas", title: "Wait"), in: dir)
+
+        struct Offline: Error {}
+        let offline = BoardStore(
+            directory: dir, debounce: 0, readData: { _ in throw Offline() },
+            writeData: { try $0.write(to: $1) }, now: { Date() })
+        offline.load()
+        offline.importInbox()
+        offline.saveNow()
+
+        let back = makeStore()
+        back.load()
+        back.importInbox()
+        XCTAssertEqual(back.document.items.map(\.title), ["Mine", "Wait"])
+    }
+
     func testInboxCardsLandOnTheirBoardsOnceAndAreSaved() throws {
         let store = makeStore()
         store.addText(title: "Mine", body: "", at: .zero)
