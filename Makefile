@@ -38,7 +38,7 @@ app:
 	cp Resources/PrivacyInfo.xcprivacy $(APP)/Contents/Resources/PrivacyInfo.xcprivacy
 	cp $(BINARY) $(APP)/Contents/MacOS/Drawer
 	cp $(MCP_BINARY) $(APP)/Contents/MacOS/drawer-mcp
-	cp -R .build/release/Drawer_Drawer.bundle $(APP)/Contents/Resources/ 2>/dev/null || true
+	cp -R .build/release/Drawer_Drawer.bundle $(APP)/Contents/Resources/
 	codesign --force --sign "$(SIGN_ID)" $(APP)/Contents/MacOS/drawer-mcp
 	codesign --force --sign "$(SIGN_ID)" $(APP)
 
@@ -98,7 +98,7 @@ masdist:
 	cp Resources/AppIcon.icns $(APP)/Contents/Resources/AppIcon.icns
 	cp Resources/PrivacyInfo.xcprivacy $(APP)/Contents/Resources/PrivacyInfo.xcprivacy
 	cp $(MAS_PRODUCTS)/Drawer $(APP)/Contents/MacOS/Drawer
-	cp -R $(MAS_PRODUCTS)/Drawer_Drawer.bundle $(APP)/Contents/Resources/ 2>/dev/null || true
+	cp -R $(MAS_PRODUCTS)/Drawer_Drawer.bundle $(APP)/Contents/Resources/
 	# SwiftPM stamps CFBundleExecutable on the resources-only bundle; store
 	# validation rejects a declared executable that does not exist.
 	plutil -remove CFBundleExecutable $(APP)/Contents/Resources/Drawer_Drawer.bundle/Contents/Info.plist
