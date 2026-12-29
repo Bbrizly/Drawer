@@ -152,7 +152,7 @@ struct TaskRowView: View, Equatable {
                             xpRowHighlighted
                                 ? AnyShapeStyle(Color.white)
                                 : taskColorMode == "solid" && item.color != nil && !item.isInProgress && !isTrackedActive
-                                    ? AnyShapeStyle(Palette.cardInk.color)
+                                    ? AnyShapeStyle(Palette.cardInk.color.opacity(item.isDone ? 0.6 : 1))
                                 : AnyShapeStyle(item.isDone ? Color.secondary : Color.primary)
                         )
                         .fixedSize(horizontal: false, vertical: true) // wrap, never truncate
